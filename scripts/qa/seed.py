@@ -8,8 +8,10 @@ from django.utils import timezone
 from postup.models import User, StudyGroup, AcademicProfile, Membership, Achievement, AchievementShare, AchievementEvent, Competition
 
 database = Path(connection.settings_dict['NAME']).resolve()
+qa = (settings.BASE_DIR.parent / ".qa").resolve()
 if (settings.PRODUCTION or connection.vendor != "sqlite" or database.parent.name not in {"0.4.1-after", "0.4.1-before"}
-        or database.parent.parent != (settings.BASE_DIR.parent / ".qa").resolve() or not database.name.startswith("qa-")):
+        or database.parent.parent not in {qa, qa / "0.5.0" / "regression", qa / "0.6.0" / "regression"}
+        or not database.name.startswith("qa-")):
     raise RuntimeError("The workspace fixture requires a dedicated SQLite QA database.")
 
 def account(handle, name, role):

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
-import { ApiFailure, authenticate, desktop, session, signOut, type User } from './api'
+import { ApiFailure, authenticate, desktop, session, setupState, signOut, type User } from './api'
 import Student from './Student'
 import Teacher from './Teacher'
+import { FirstAction, ServerSetup } from './TeacherSetup'
 import { asFailure, canLeave, ErrorNotice, FieldError, useAction } from './ui'
 
 const pendingLogout = 'postup-logout-pending'
@@ -25,8 +26,8 @@ function SiteFrame({ children, user, logout }: { children: ReactNode; user?: Use
   </div>
 }
 
-function AuthForm({ invite, setInvite, onLogin }: {
-  invite: string; setInvite: (code: string) => void; onLogin: (user: User) => void
+function AuthForm({ invite, setInvite, onLogin, connection, changeServer }: {
+  invite: string; setInvite: (code: string) => void; onLogin: (user: User) => void; connection?: string; changeServer: () => void
 }) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
@@ -38,7 +39,9 @@ function AuthForm({ invite, setInvite, onLogin }: {
   const register = mode === 'register'
 
   return <main className="standard-page auth-page">
-    <header className="page-heading"><h1>{register ? 'Створити обліковий запис' : desktop ? 'Вхід для вчителя' : 'Вхід для учня'}</h1>
+    <header className="page-heading">{connection && <p className="setup-step">Крок 2 з 3 · Вхід</p>}
+      <h1>{register ? 'Створити обліковий запис' : desktop ? 'Вхід для вчителя' : 'Вхід для учня'}</h1>
+      {connection && <p role="status">Сервер Поступу {connection} доступний.</p>}
       <p>{desktop ? 'Учні, їхні досягнення та ваші справи.' : 'Ваші конкурси, дослідження та результати в одному портфоліо.'}</p>
     </header>
     <form className="form" onSubmit={(event) => {
@@ -91,6 +94,7 @@ function AuthForm({ invite, setInvite, onLogin }: {
       </button>
     </form>
     <div className="auth-footer">
+      {desktop && <button className="text-link" disabled={action.busy} onClick={changeServer}>Налаштувати адресу сервера</button>}
       {!desktop && <button className="text-link" disabled={action.busy} onClick={() => {
         setMode(register ? 'login' : 'register')
         setPassword('')
@@ -108,6 +112,9 @@ export default function App() {
   const [initialError, setInitialError] = useState<ApiFailure>()
   const [notice, setNotice] = useState<ApiFailure>()
   const [logoutRequired, setLogoutRequired] = useState(false)
+  const [setup, setSetup] = useState<'connection' | 'login' | 'choose' | 'done'>(desktop ? 'connection' : 'done')
+  const [connectedVersion, setConnectedVersion] = useState<string>()
+  const setupAction = useAction()
   const restoring = useRef(false)
   const [invite, setInviteState] = useState(() => desktop ? '' : inviteFromUrl() || sessionStorage.getItem(inviteKey) || '')
   const matchingRole = user?.role === (desktop ? 'teacher' : 'student')
@@ -118,11 +125,18 @@ export default function App() {
     setInitialError(undefined)
     setLoading(true)
     try {
+      if (desktop && await setupState(false).catch(() => false)) {
+        setSetup((previous) => previous === 'connection' ? 'done' : previous)
+      }
       if (!desktop && localStorage.getItem(pendingLogout)) {
         await signOut()
         localStorage.removeItem(pendingLogout)
       }
       const current = await session()
+      if (desktop && current.user?.role === 'teacher') {
+        await setupState(true).catch(() => {})
+        setSetup('done')
+      }
       setUser(current.user)
       setLogoutRequired(false)
     } catch (reason) {
@@ -193,18 +207,40 @@ export default function App() {
     }
   }
 
-  if (user && matchingRole && desktop) return <Teacher key={user.id} user={user} logout={() => void logout()} />
+  function finishSetup(path?: string) {
+    void setupAction.run(async () => {
+      await setupState(true)
+      setSetup('done')
+      if (path) history.replaceState(null, '', '#' + path)
+    })
+  }
+
+  function loggedIn(value: User) {
+    setNotice(undefined)
+    if (desktop && setup === 'login') setSetup('choose')
+    setUser(value)
+  }
+
+  if (user && matchingRole && desktop && setup !== 'choose') return <Teacher key={user.id} user={user} logout={() => void logout()} />
   return <SiteFrame user={user ?? undefined} logout={() => void logout()}>
-    {loading ? <main className="standard-page auth-page"><p role="status">Перевіряємо сесію…</p></main>
+    {user && matchingRole && desktop && setup === 'choose' ? <FirstAction finish={finishSetup} busy={setupAction.busy} error={setupAction.error} />
+      : loading ? <main className="standard-page auth-page"><p role="status">Перевіряємо сесію…</p></main>
+      : desktop && !user && !logoutRequired && setup === 'connection' ? <ServerSetup connected={(serverVersion) => {
+        setConnectedVersion(serverVersion)
+        setSetup('login')
+        void restore()
+      }} skip={() => finishSetup()} busy={setupAction.busy} error={setupAction.error} />
       : initialError ? <main className="standard-page auth-page">
         <h1>{logoutRequired ? 'Завершення виходу' : 'Підключення'}</h1>
         <ErrorNotice error={initialError} retry={() => void (logoutRequired ? logout() : restore())} />
+        {desktop && !logoutRequired && <button className="text-link" onClick={() => setSetup('connection')}>Налаштувати адресу сервера</button>}
       </main> : user && matchingRole ? <Student key={user.id} user={user} update={setUser} invite={invite} setInvite={setInvite} />
       : user ? <main className="standard-page auth-page"><h1>Інший кабінет</h1>
         <p>Вийдіть із цього облікового запису й увійдіть з відповідною роллю.</p></main>
       : <>
         {notice && <div className="standard-page auth-notice"><ErrorNotice error={notice} /></div>}
-        <AuthForm invite={invite} setInvite={setInvite} onLogin={(value) => { setNotice(undefined); setUser(value) }} />
+        <AuthForm invite={invite} setInvite={setInvite} onLogin={loggedIn} changeServer={() => setSetup('connection')}
+          connection={setup === 'login' ? connectedVersion : undefined} />
       </>}
   </SiteFrame>
 }

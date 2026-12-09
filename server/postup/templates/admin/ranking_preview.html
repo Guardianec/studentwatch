@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Адміністрування</a> ›
+  <a href="{% url opts|admin_urlname:'changelist' %}">Версії рейтингу</a> › Перегляд</div>
+{% endblock %}
+
+{% block content %}
+<p>{{ rule.title }} · {% if rule.published_at %}Опубліковано {{ rule.published_at }}{% else %}Чернетка пройшла валідацію{% endif %}</p>
+<table>
+  <caption>Внесок одного результату в балах</caption>
+  <thead><tr><th scope="col">Рівень</th>{% for outcome in outcomes %}<th scope="col">{{ outcome }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for name, cells in levels %}<tr><th scope="row">{{ name }}</th>{% for cell in cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+<details><summary>Зіставлення конкурсів, секцій і етапів</summary><pre>{{ mapping }}</pre></details>
+{% endblock %}

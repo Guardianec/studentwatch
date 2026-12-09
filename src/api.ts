@@ -158,6 +158,27 @@ export function apiAddress() {
   return desktop ? invoke<string>('api_origin') : Promise.resolve(window.location.origin)
 }
 
+export async function configureConnection(address: string) {
+  try {
+    const version = await invoke<string>('configure_connection', { address })
+    identityChanged()
+    return version
+  } catch (reason) {
+    if (reason === 'address') throw new ApiFailure('address', 'Вкажіть адресу HTTPS або локальну HTTP-адресу без шляху й даних входу.')
+    if (reason === 'service') throw new ApiFailure('service', 'За цією адресою не відповів API Поступу. Звірте адресу із закладом.')
+    if (reason === 'configuration') throw new ApiFailure('configuration', 'Windows не зберегла адресу. Повторіть спробу.')
+    throw networkFailure(reason)
+  }
+}
+
+export async function setupState(complete: boolean) {
+  try {
+    return await invoke<boolean>('setup_state', { complete })
+  } catch {
+    throw new ApiFailure('configuration', 'Windows не зберегла налаштування першого запуску. Повторіть спробу.')
+  }
+}
+
 export async function downloadDocument(path: string, name: string) {
   const caller = identity
   let blob: Blob
@@ -183,6 +204,10 @@ export async function downloadDocument(path: string, name: string) {
     throw networkFailure(reason)
   }
   if (caller !== identity) return
+  saveFile(blob, name)
+}
+
+export function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

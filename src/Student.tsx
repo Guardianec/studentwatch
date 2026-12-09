@@ -3,6 +3,7 @@ import { Bell, BookOpen, FolderOpen, House, Plus, UserRound } from 'lucide-react
 import { api, type Membership, type User } from './api'
 import { backRoute, detailRoute, Navigation, RouteLink, useHashRoute, useNavigation } from './navigation'
 import { StudentProfile } from './Profile'
+import { RatingProfile } from './Ranking'
 import StudentAchievements from './StudentAchievements'
 import StudentGroups from './StudentGroups'
 import StudentHome from './StudentHome'
@@ -62,7 +63,7 @@ export default function Student({ user, update, invite, setInvite }: {
       {page === 'home' && <StudentHome user={user} invitation={Boolean(invite)} />}
       {page === 'groups' && <StudentGroups invite={invite} setInvite={setInvite} />}
       {page === 'profile' && <StudentProfile user={user} update={update} />}
-      {page === 'portfolio' && (detail ?
+      {page === 'portfolio' && (id === 'rating' ? <RatingProfile /> : detail ?
         <StudentAchievements key={id} id={id} close={() => navigate(backRoute(params, '/portfolio'), true, false)}
           initialNotice={recentSave?.id === id ? recentSave.message : undefined}
           saved={(recordId, message) => {
@@ -101,6 +102,9 @@ function StudentPortfolio() {
       <RouteLink className="control primary" to={detailRoute('/portfolio/new', route)}><Plus size={17} aria-hidden="true" /> Додати досягнення</RouteLink>
     </header>
     <ErrorNotice error={memberships.error} retry={memberships.refresh} />
+    <RouteLink className="ranking-portfolio-link" to={detailRoute('/portfolio/rating', route)}>
+      Мої рейтингові бали <span aria-hidden="true">›</span>
+    </RouteLink>
     <PortfolioResults groups={groups} recordRoute={(item) => detailRoute('/portfolio/' + item.id, route)} />
   </>
 }

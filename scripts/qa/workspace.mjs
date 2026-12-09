@@ -10,13 +10,14 @@ const require = createRequire(new URL('../../.qa/package.json', import.meta.url)
 const axe = require('axe-core')
 const { chromium } = require('playwright-core')
 const before = process.argv.includes('--before')
-const output = resolve('.qa', before ? '0.4.1-before' : '0.4.1-after')
+const output = resolve(process.env.POSTUP_QA_OUTPUT || '.qa', before ? '0.4.1-before' : '0.4.1-after')
 await mkdir(output, { recursive: true })
-const env = { ...process.env, POSTUP_MODE: 'development', POSTUP_SERVE_WEB: '1', POSTUP_SQLITE_PATH: resolve(output, 'qa-' + randomUUID() + '.sqlite3') }
+const env = { ...process.env, PYTHON_DOTENV_DISABLED: '1', POSTUP_MODE: 'development', POSTUP_SERVE_WEB: '1',
+  POSTUP_SQLITE_PATH: resolve(output, 'qa-' + randomUUID() + '.sqlite3') }
 env.POSTUP_DATABASE_URL = ''
 env.POSTUP_DB_NAME = ''
 const python = process.env.POSTUP_QA_PYTHON || resolve('.venv/Scripts/python.exe')
-const port = before ? 18140 : 18141
+const port = process.env.POSTUP_QA_PORT || (before ? 18140 : 18141)
 const base = 'http://127.0.0.1:' + port
 const pass = 'QA-' + randomUUID()
 const manage = (...args) => execFileSync(python, ['server/manage.py', ...args], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -25,7 +26,7 @@ env.POSTUP_QA_PASSWORD = pass
 manage('shell', '-c', await readFile(new URL('./seed.py', import.meta.url), 'utf8'))
 delete env.POSTUP_QA_PASSWORD
 const server = spawn(python, ['-m','waitress','--listen=127.0.0.1:' + port,'postup.wsgi:application'], { cwd: resolve('server'), env, windowsHide: true, stdio: 'inherit' })
-let browser, native, desktop
+let browser, native, desktop, pupil
 try {
   let ready = false
   for (let i = 0; i < 50; i++) {
@@ -36,7 +37,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.POSTUP_QA_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
   async function page(teacher, width) {
     const p = await browser.newPage({ viewport: {width, height: 940} })
-    p.setDefaultTimeout(5000)
+    p.setDefaultTimeout(15000)
     if (before) await p.route(/^http:\/\/127\.0\.0\.1:\d+\/(?!api\/)/, async route => {
       const path = new URL(route.request().url()).pathname
       await route.fulfill({path: resolve(output, 'dist', path === '/' ? 'index.html' : path.slice(1))})
@@ -45,6 +46,7 @@ try {
       globalThis.isTauri = true
       globalThis.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
         if (cmd === 'api_origin') return location.origin
+        if (cmd === 'setup_state') return Boolean(args.complete)
         if (cmd === 'forget_session') return
         if (cmd !== 'api_request') throw new Error(cmd)
         const response = await fetch(args.path, {
@@ -70,7 +72,7 @@ try {
   const heading = (p, name) => p.getByRole('heading',{name,exact:true}).first().waitFor()
   let teacher
   if (process.argv.includes('--native')) {
-    const executable = resolve('src-tauri/target/x86_64-pc-windows-msvc/release/postup.exe')
+    const executable = process.env.POSTUP_QA_EXE || resolve('src-tauri/target/x86_64-pc-windows-msvc/release/postup.exe')
     desktop = spawn(executable, [], { windowsHide: true, env: { ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: resolve(output, 'webview-' + randomUUID()),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=19341 --remote-debugging-address=127.0.0.1' } })
@@ -85,9 +87,11 @@ try {
     }
     if (!native) throw new Error('WebView2 not available')
     teacher = native.contexts()[0].pages()[0]
-    await teacher.getByLabel('Логін').waitFor()
   } else teacher = await page(true, 1360)
-  const pupil = await page(false, 390)
+  const standardLogin = teacher.getByRole('button', { name: 'Перейти до звичайного входу', exact: true })
+  await teacher.getByLabel('Логін').or(standardLogin).first().waitFor()
+  if (await standardLogin.isVisible()) await standardLogin.click()
+  pupil = await page(false, 390)
   await pupil.getByLabel('Логін').waitFor()
   await snap(pupil,'student-sign-in')
   await click(pupil,'Створити обліковий запис')
@@ -326,6 +330,9 @@ try {
     console.log(JSON.stringify(perf))
   }
   console.log('Screenshots saved in ' + output)
+} catch (error) {
+  if (pupil && !pupil.isClosed()) await pupil.screenshot({ path: resolve(output, 'student-failure.png') }).catch(() => {})
+  throw error
 } finally {
   await native?.close()
   desktop?.kill()

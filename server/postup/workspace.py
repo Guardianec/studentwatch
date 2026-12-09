@@ -9,9 +9,9 @@ from .portfolio import teacher_memberships, visible_achievements
 from .review import matching_shares, pagination, positive, record_row, record_rows, status_filter, with_materials
 
 
-def scope(request):
+def scope(request, *, year=None):
     group = positive(request.GET.get("group"))
-    year = positive(request.GET.get("year"), maximum=2099)
+    year = year or positive(request.GET.get("year"), maximum=2099)
     members = teacher_memberships(request.user)
     shares = matching_shares(request.user, group)
     if group:

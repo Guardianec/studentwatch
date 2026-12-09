@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Award, ChevronRight, FolderOpen, House, Inbox, Menu, Plus, Settings, Users, X } from 'lucide-react'
+import { ArrowLeft, Award, ChartNoAxesColumnIncreasing, ChevronRight, FileChartColumn, FolderOpen, House, Inbox, Menu, Plus, Settings, Users, X } from 'lucide-react'
 import { version } from '../package.json'
 import { academicYear, api, type GroupSummary, type GroupDetail, type User } from './api'
 import { backRoute, detailRoute, Navigation, RouteLink, useHashRoute } from './navigation'
 import { PortfolioResults } from './PortfolioResults'
+import { RatingProfile, TeacherRanking } from './Ranking'
+import TeacherReports from './Reports'
 import { StudentWorkspace, TeacherOverview, TeacherStudents } from './TeacherAcademic'
 import { TeacherRecord } from './TeacherAchievements'
 import { GroupForm, GroupPanel } from './TeacherGroups'
@@ -15,6 +17,8 @@ const pages = {
   overview: { title: 'Огляд', icon: House },
   students: { title: 'Учні', icon: Users },
   achievements: { title: 'Досягнення', icon: Award },
+  ranking: { title: 'Рейтинг', icon: ChartNoAxesColumnIncreasing },
+  reports: { title: 'Звіти', icon: FileChartColumn },
   groups: { title: 'Групи', icon: FolderOpen },
   inbox: { title: 'Вхідні', icon: Inbox },
   settings: { title: 'Налаштування', icon: Settings },
@@ -83,6 +87,8 @@ export default function Teacher({ user, logout }: { user: User; logout: () => vo
           </div> : page === 'settings' ? <TeacherSettings />
             : page === 'overview' ? <TeacherOverview groups={active} />
             : page === 'students' ? <TeacherStudents groups={active} />
+            : page === 'ranking' ? (/^\d{1,15}$/.test(id ?? '') ? <RatingProfile id={Number(id)} /> : <TeacherRanking />)
+            : page === 'reports' ? <TeacherReports groups={active} />
             : page === 'inbox' ? <TeacherInbox groups={active} changed={summary.refreshAfterWrite} />
             : page === 'achievements' ? <div className="academic-page">
               <header className="page-heading"><h1>Досягнення</h1><p>Академічні результати учнів у доступних вам групах.</p></header>

@@ -2,7 +2,8 @@ import uuid
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 
 
 class User(AbstractUser):
@@ -255,3 +256,45 @@ class AchievementEvent(models.Model):
     request_id = models.UUIDField(null=True, unique=True)
     details = models.JSONField(default=dict, blank=True)
     read_at = models.DateTimeField(null=True)
+
+
+class RankingRule(models.Model):
+    code = models.SlugField("Версія", max_length=40, unique=True)
+    title = models.CharField("Назва", max_length=120)
+    definition = models.JSONField("Правила", blank=True, default=dict)
+    snapshot = models.JSONField(editable=False, null=True)
+    published_at = models.DateTimeField("Опубліковано", editable=False, null=True)
+
+    class Meta:
+        verbose_name = "Версія рейтингу"
+        verbose_name_plural = "Версії рейтингу"
+        ordering = ["-published_at", "code"]
+        constraints = [models.CheckConstraint(condition=(
+            models.Q(published_at__isnull=True, snapshot__isnull=True)
+            | models.Q(published_at__isnull=False, snapshot__isnull=False)
+        ), name="ranking_publication_has_snapshot")]
+
+    def __str__(self):
+        return f"{self.code} · {self.title}"
+
+    def require_draft(self):
+        if self.pk and type(self).objects.select_for_update().filter(pk=self.pk, published_at__isnull=False).first():
+            raise ValidationError("Опубліковані правила незмінні.")
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        self.require_draft()
+        return super().save(*args, **kwargs)
+
+    @transaction.atomic
+    def delete(self, *args, **kwargs):
+        self.require_draft()
+        return super().delete(*args, **kwargs)
+
+
+class ActiveRankingRule(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    rule = models.ForeignKey(RankingRule, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="one_active_ranking_rule")]

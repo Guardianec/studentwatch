@@ -69,7 +69,8 @@ export function useResource<T>(path: string, visit = '', privateView = false) {
     epoch.current += 1
     setState((previous) => ({ data: change(previous.data), loading: false }))
   }, [])
-  return { ...state, refresh: () => run.current(), refreshAfterWrite: () => run.current(true), replace }
+  const current = resourcePath.current === path ? state : { loading: true }
+  return { ...current, refresh: () => run.current(), refreshAfterWrite: () => run.current(true), replace }
 }
 
 export function useUnsaved(dirty: boolean) {

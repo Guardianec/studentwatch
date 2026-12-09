@@ -12,5 +12,6 @@
 !server/postup/
 !server/postup/migrations/
 !server/postup/**/*.py
+!server/postup/templates/**/*.html
 !server/manage.py
 !server/requirements.txt

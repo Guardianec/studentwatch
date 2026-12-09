@@ -2,7 +2,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import path
 
-from . import api, attachments, groups, portfolio, review, workspace
+from . import api, attachments, groups, portfolio, ranking, reports, review, workspace
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -15,6 +15,10 @@ urlpatterns = [
     path("api/students/<int:student_id>/profile/", portfolio.student_profile),
     path("api/teacher/students/", workspace.students),
     path("api/teacher/overview/", workspace.overview),
+    path("api/teacher/ranking/", ranking.teacher_ranking),
+    path("api/teacher/reports/", reports.academic_report),
+    path("api/teacher/ranking/<int:student_id>/", ranking.teacher_ranking),
+    path("api/portfolio/ranking/", ranking.personal_ranking),
     path("api/teacher/applications/", workspace.membership_inbox),
     path("api/catalogue/", portfolio.catalogue),
     path("api/achievements/", portfolio.achievements),

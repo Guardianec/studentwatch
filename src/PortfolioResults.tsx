@@ -32,9 +32,11 @@ export function AcademicSearch({ label, placeholder }: { label: string; placehol
   </form>
 }
 
-export function YearFilter({ value, change, label = 'Навчальний рік' }: { value: string; change: (value: string) => void; label?: string }) {
+export function YearFilter({ value, change, label = 'Навчальний рік', required = false }: {
+  value: string; change: (value: string) => void; label?: string; required?: boolean
+}) {
   return <label>{label} <select value={value} onChange={(event) => change(event.target.value)}>
-    <option value="">Усі роки</option>
+    {!required && <option value="">Усі роки</option>}
     {years.map((year) => <option key={year} value={year}>{academicYear(year)}</option>)}
   </select></label>
 }

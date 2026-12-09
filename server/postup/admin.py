@@ -1,12 +1,18 @@
+import json
+
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.template.response import TemplateResponse
 
 from .models import (
-    Achievement, Competition, CompetitionCategory, CompetitionCycle, CompetitionStage, ReleaseApproval,
+    Achievement, ActiveRankingRule, Competition, CompetitionCategory, CompetitionCycle, CompetitionStage,
+    RankingRule, ReleaseApproval,
     TeamParticipation, User,
 )
 from .portfolio import duplicate_key, event, reset_reviews, update_record
+from .ranking_rules import LEVELS, OUTCOMES, activate, compile_definition, points, publish, starter_definition
 
 
 @admin.register(User)
@@ -43,6 +49,87 @@ admin.site.register(CompetitionCategory)
 admin.site.register(Competition)
 admin.site.register(CompetitionCycle)
 admin.site.register(CompetitionStage)
+
+
+@admin.register(RankingRule)
+class RankingRuleAdmin(admin.ModelAdmin):
+    list_display = ("code", "title", "published_at", "active")
+    fields = ("code", "title", "definition", "published_at")
+    actions = ["preview_ranking", "publish_ranking", "activate_ranking"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(current=models.Exists(
+            ActiveRankingRule.objects.filter(rule_id=models.OuterRef("pk"))))
+
+    @admin.display(boolean=True, description="Активна")
+    def active(self, obj):
+        return obj.current
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("code", "title", "definition", "published_at") if obj and obj.published_at else ("published_at",)
+
+    def get_changeform_initial_data(self, request):
+        return {"definition": starter_definition()}
+
+    def has_change_permission(self, request, obj=None):
+        return not (obj and obj.published_at) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return bool(obj and not obj.published_at and super().has_delete_permission(request, obj))
+
+    @transaction.atomic
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        if request.method == "POST" and object_id and object_id.isascii() and object_id.isdecimal() and len(object_id) <= 15:
+            # Serialize a draft save with publication before the form decides which fields are writable.
+            RankingRule.objects.select_for_update().filter(pk=object_id).first()
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+    def selected_rule(self, request, queryset):
+        items = list(queryset[:2])
+        if len(items) != 1:
+            self.message_user(request, "Оберіть одну версію правил.", messages.ERROR)
+            return None
+        return items[0]
+
+    @admin.action(description="Перевірити й переглянути правила", permissions=["change"])
+    def preview_ranking(self, request, queryset):
+        rule = self.selected_rule(request, queryset)
+        if rule is None:
+            return None
+        try:
+            definition = rule.snapshot if rule.published_at else compile_definition(rule.definition)
+        except ValidationError as error:
+            self.message_user(request, " ".join(error.messages), messages.ERROR)
+            return None
+        return TemplateResponse(request, "admin/ranking_preview.html", self.admin_site.each_context(request) | {
+            "title": f"Перегляд правил {rule.code}", "opts": self.model._meta, "rule": rule,
+            "outcomes": OUTCOMES.values(), "levels": [
+                (name, [points(definition["levels"][key] * definition["factors"][outcome]) for outcome in OUTCOMES])
+                for key, name in LEVELS.items()
+            ], "mapping": json.dumps(definition, ensure_ascii=False, indent=2),
+        })
+
+    @admin.action(description="Опублікувати незмінну версію", permissions=["change"])
+    def publish_ranking(self, request, queryset):
+        self.apply_rule_action(request, queryset, publish, "Правила опубліковано.")
+
+    @admin.action(description="Активувати опубліковану версію", permissions=["change"])
+    def activate_ranking(self, request, queryset):
+        self.apply_rule_action(request, queryset, activate, "Змінено активну версію рейтингу.")
+
+    def apply_rule_action(self, request, queryset, action, message):
+        rule = self.selected_rule(request, queryset)
+        if rule is not None:
+            try:
+                with transaction.atomic():
+                    action(rule.pk)
+                    self.log_change(request, rule, message)
+            except ValidationError as error:
+                self.message_user(request, " ".join(error.messages), messages.ERROR)
+            except RankingRule.DoesNotExist:
+                self.message_user(request, "Чернетку вже вилучено.", messages.ERROR)
+            else:
+                self.message_user(request, message, messages.SUCCESS)
 
 
 @admin.register(Achievement)

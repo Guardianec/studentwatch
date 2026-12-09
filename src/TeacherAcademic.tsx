@@ -116,6 +116,9 @@ export function StudentWorkspace({ id }: { id: number }) {
       <header className="page-heading person-heading"><span className="initials" aria-hidden="true">{initials(profile.full_name)}</span>
         <div><h1>{profile.full_name}</h1><p>{[profile.school, profile.grade].filter(Boolean).join(' · ')}</p></div>
       </header>
+      <RouteLink className="ranking-portfolio-link" to={detailRoute('/ranking/' + id, route)}>
+        Рейтинг учня <span aria-hidden="true">›</span>
+      </RouteLink>
       <ul className="group-tags" aria-label="Групи учня">{profile.groups.map((item) => <li key={item.id}>
         <RouteLink to={detailRoute('/groups/' + item.id, route)}>{item.name} · {academicYear(item.year)}</RouteLink>
       </li>)}</ul>
