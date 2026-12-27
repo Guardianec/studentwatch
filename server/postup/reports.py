@@ -6,12 +6,14 @@ import unicodedata
 from collections import Counter, defaultdict
 from datetime import date
 
+from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from .api import endpoint, invalid
+from .api import analysis_available, endpoint, invalid
 from .models import Achievement, ActiveRankingRule, Competition, RankingRule, StudyGroup, User
 from .portfolio import Status, missing
 from .ranking import confirmation, evaluate, rule_data, shares_with_basis, totals
@@ -87,9 +89,11 @@ def as_csv(report):
     return output.getvalue()
 
 
-@require_GET
-@endpoint(User.Role.TEACHER)
-def academic_report(request):
+def fingerprint(data):
+    return hashlib.sha256(json.dumps(data, cls=DjangoJSONEncoder, sort_keys=True).encode()).hexdigest()
+
+
+def read_report(request):
     today = timezone.localdate()
     year = positive(request.GET.get("year"), maximum=2099) or today.year - (today.month < 9)
     if year < 2000:
@@ -126,6 +130,7 @@ def academic_report(request):
         shares = shares.filter(achievement__participation=participation)
     roster = dict(members.filter(student__role=User.Role.STUDENT).values_list("student_id", "student__full_name"))
     records, reviews = {}, defaultdict(list)
+    open_shares = Counter()
     valid, counts, teams, participants = set(), Counter(), set(), set()
     for share in shares_with_basis(shares).select_related("achievement__competition__category"):
         record, gid = share.achievement, share.membership.group_id
@@ -139,6 +144,8 @@ def academic_report(request):
         state = "current" if eligible else reason if share.status == Status.VERIFIED else share.status
         if state not in STATES:
             state = "submitted"
+        if state not in ("current", "rejected"):
+            open_shares[record.pk] += 1
         groups[gid]["states"][state] += 1
         groups[gid]["total"] += 1
         if eligible:
@@ -199,6 +206,55 @@ def academic_report(request):
         "categories": [{"name": key, **value} for key, value in sorted(categories.items(), key=lambda item: normalized(item[0]))],
         "students": student_rows, "rows": rows,
     }
-    digest = hashlib.sha256(json.dumps(result, cls=DjangoJSONEncoder, sort_keys=True).encode()).hexdigest()
+    if analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+        states = Counter()
+        for group in result["groups"]:
+            states.update(group["states"])
+        for row in rows:
+            row["open_shares"] = open_shares[row["id"]]
+        result["facts"] = {
+            "already_confirmed_open": [sum(open_shares[pk] for pk in valid)],
+            "first_confirmation_candidates": [len(open_shares.keys() - valid)],
+            "records": [len(records)], "confirmed": [len(valid)], "without_confirmation": [len(records) - len(valid)],
+            "shares": [counts["shares"]], "extra_shares": [counts["shares"] - len(records)],
+            "multi_group_records": [sum(len(items) > 1 for items in reviews.values())],
+            "teams": [len(teams)], "team_participations": [len(participants)], "unlinked_team": [counts["unlinked_team"]],
+            "undated": [counts["undated"]],
+            "review_queue": [states["submitted"], states["clarify"], states["materials"], states["stale"]],
+            "closed_shares": [states["current"], states["rejected"]],
+        }
+    scope_revision = [year, group_id, contest_id, participation, selected, sorted(groups),
+                      rule.snapshot if rule else None]
+    digest = fingerprint(result)
+    return result, digest, scope_revision
+
+
+def report_analysis_available(request):
+    return analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.0", "0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0")
+
+
+@require_GET
+@endpoint(User.Role.TEACHER)
+def academic_report(request):
+    result, digest, _ = read_report(request)
     result["generated"] = timezone.localtime().strftime("%d.%m.%Y %H:%M:%S · Europe/Kyiv")
+    if report_analysis_available(request):
+        result["report_analysis"] = True
     return JsonResponse({**result, "digest": digest, "csv": as_csv(result)})
+
+
+@require_GET
+@endpoint(User.Role.TEACHER)
+@transaction.atomic
+def report_evidence(request):
+    if not report_analysis_available(request):
+        missing()
+    result, digest, scope_revision = read_report(request)
+    namespace = fingerprint([settings.DATABASES["default"]["NAME"], request.user.pk, scope_revision])
+    allowed = {"records", "confirmed", "shares", "teams", "team_participations"}
+    return JsonResponse({
+        "digest": digest,
+        "scope": namespace,
+        **({"facts": result["facts"]} if "facts" in result else {}),
+        "metrics": {item["key"]: item["count"] for item in result["metrics"] if item["key"] in allowed},
+    })

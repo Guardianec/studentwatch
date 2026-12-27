@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, Download, Printer } from 'lucide-react'
-import { ApiFailure, api, saveFile, type Group } from './api'
+import { ApiFailure, api, desktop, saveFile, type Group } from './api'
+import { Planning, type Facts } from './Planning'
+import ReportAnalysis from './ReportAnalysis'
 import { detailRoute, RouteLink, useNavigation } from './navigation'
 import { currentYear, GroupFilter, YearFilter } from './PortfolioResults'
 import { academicDate, apiQuery, type Catalogue } from './portfolio'
@@ -8,6 +10,8 @@ import { ErrorNotice, useAction, useResource } from './ui'
 
 type Version = { code: string; title: string }
 type Report = {
+  report_analysis?: boolean
+  facts?: Facts
   year: number; period: string; generated: string; digest: string; csv: string; filters: Record<string, string>
   version: Version | null; versions: Version[]; metrics: { key: string; label: string; count: number | null; definition: string }[]
   states: { key: string; label: string }[]; groups: { name: string; states: Record<string, number>; total: number }[]
@@ -15,14 +19,14 @@ type Report = {
   categories: { name: string; records: number; confirmed: number }[]
   students: { name: string; records: number; shares: number; confirmed: number; rating: string | null }[]
   rows: { id: string; student: string; contest: string; track: string; date: string | null; result: string;
-    participation: string; shares: number; confirmed: boolean; rating: string | null }[]
+    open_shares?: number; participation: string; shares: number; confirmed: boolean; rating: string | null }[]
 }
 
 const format = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const monthLabel = new Intl.DateTimeFormat('uk-UA', { month: 'short', timeZone: 'UTC' })
 const points = (value: string | null) => value === null ? '—' : format.format(Number(value))
 
-function ReportBody({ report, route, group }: { report: Report; route: string; group?: number }) {
+function ReportBody({ report, route, group, analysis }: { report: Report; route: string; group?: number; analysis?: ReactNode }) {
   const max = Math.max(1, ...report.months.map((month) => month.records ?? 0))
   return <article className="report-body" aria-labelledby="report-title">
     <header className="report-heading">
@@ -32,12 +36,13 @@ function ReportBody({ report, route, group }: { report: Report; route: string; g
       <p className="hint">Стан даних на {report.generated}</p>
     </header>
     <dl className="report-summary" aria-label="Підсумки звіту">{report.metrics.map((metric) => <div key={metric.key}>
-      <dt>{metric.label}</dt><dd data-metric={metric.key}>{metric.count ?? '—'}</dd>
+      <dt>{metric.label}</dt><dd data-metric={metric.key} id={'report-metric-' + metric.key} tabIndex={-1}>{metric.count ?? '—'}</dd>
     </div>)}</dl>
+    {analysis}
     {!report.rows.length && <p className="empty">У вибраному обсязі немає досягнень. Спробуйте змінити рік, групу або фільтр.</p>}
     {!report.version && <p className="hint">Рейтингові бали з’являться після активації правил або вибору опублікованої версії.</p>}
     <section className="report-section" aria-labelledby="report-review-title">
-      <h2 id="report-review-title">Стан групових подань</h2>
+      <h2 id="report-review-title" tabIndex={-1}>Стан групових подань</h2>
       {report.groups.length ? <div className="report-table-wrap" tabIndex={0} role="region" aria-label="Подання за групами">
         <table className="report-table report-review-table"><colgroup><col /><col span={8} /></colgroup>
           <thead><tr><th scope="col">Група</th>
@@ -93,7 +98,7 @@ function ReportBody({ report, route, group }: { report: Report; route: string; g
             <RouteLink className="text-link" to={detailRoute('/achievements/' + item.id, route, group)}>{item.contest}</RouteLink>
             {item.track && <small>{item.track}</small>}<small className="report-paper-only">{item.id}</small></th>
           <td>{item.date ? academicDate(item.date) : '—'}</td><td>{item.result}<small>{item.participation}</small></td>
-          <td className="report-number">{item.shares}</td><td>{item.confirmed ? 'Чинне' : 'Немає чинного'}</td>
+          <td className="report-number">{item.shares}{analysis && item.open_shares ? <small>У черзі {item.open_shares}</small> : null}</td><td>{item.confirmed ? 'Чинне' : 'Немає чинного'}</td>
           <td className="report-number">{points(item.rating)}</td>
         </tr>)}</tbody></table> : <p className="hint">Відомість порожня.</p>}
     </section>
@@ -179,6 +184,14 @@ export default function TeacherReports({ groups }: { groups: Group[] }) {
       {report.error && <RouteLink className="text-link" to="/reports">Скинути фільтри звіту</RouteLink>}
       {report.loading && !data && <p role="status">Формуємо звіт…</p>}
     </div>
-    {data && <ReportBody report={data} route={route} group={Number(group) || undefined} />}
+    {data && <ReportBody report={data} route={route} group={Number(group) || undefined}
+      analysis={!preview && desktop && data.report_analysis &&
+        (data.facts ? <details className="report-section report-analysis ai-surface" key={path + data.digest}>
+          <summary>Локальний аналіз звіту</summary>
+          {data.facts.records[0] ? <Planning scope="report" query={path.split('?')[1] ?? ''} facts={data.facts} digest={data.digest}
+            changed={() => { setMessage('Звіт змінився. Після оновлення повторіть аналіз.'); report.refresh() }} />
+            : <p>У цьому зрізі немає досягнень для аналізу.</p>}
+        </details> : <ReportAnalysis key={path + data.digest} query={path.split('?')[1] ?? ''} digest={data.digest}
+          metrics={data.metrics} changed={() => { setMessage('Звіт змінився. Після оновлення повторіть аналіз.'); report.refresh() }} />)} />}
   </div>
 }

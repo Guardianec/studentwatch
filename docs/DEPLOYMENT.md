@@ -1,10 +1,10 @@
-# Розгортання «Поступу» 0.4.1
+# Розгортання «Поступу» 1.0.0
 
-Для Render і Neon скористайтеся готовою конфігурацією й [кроками безкоштовного пілоту](PILOT.md).
+Для наявних Render і Neon обов’язково звірте [план випуску, резервування й відкату](release-1.0.0.md). Оновлення очікує приймання. Наступні приклади налаштування нового середовища не слід виконувати на активній базі.
 
 Одна HTTPS-адреса обслуговує учнівський сайт, Django API та адміністративну панель. Учнівський браузер звертається до `/api/` на тому самому origin. Windows-програма містить локальний інтерфейс і надсилає запити HTTPS через Tauri. PostgreSQL працює незалежно від комп’ютера вчителя.
 
-Оновлення до 0.4.1 не додає міграцій. Перед розгортанням перевірте `makemigrations --check --dry-run`, тести на PostgreSQL і збірку сайту. Оновіть сервер перед публікацією Windows-клієнта, адже новий клієнт використовує `/api/teacher/`. Після розгортання звірте `0.4.1` у `/api/health/` та пройдіть вхід і відкриття портфоліо з тестовими обліковими записами.
+Версія 1.0.0 додає міграції 0006–0008 після 0.6.0. Порядок перевірки перед публікацією такий. Спочатку репетиція переходу і відновлення, потім окреме схвалення. Після дозволу перевірте резервну копію, виконайте контрольоване оновлення БД, перевірте сумісність та оновіть сервер. Звірте версію 1.0.0 у `/api/health/` і працездатність API перед публікацією Windows-клієнта.
 
 ## 1. Налаштування сервера
 
@@ -14,6 +14,7 @@
 |---|---|
 | `POSTUP_MODE` | `production` вимагає PostgreSQL, HTTPS і явних хостів. |
 | `DJANGO_SECRET_KEY` | Унікальний секрет. Згенеруйте локально командою `python -c "import secrets; print(secrets.token_urlsafe(64))"` і перенесіть у сховище секретів. Зберігайте його між перезапусками. |
+| `POSTUP_DISABLE_LOCAL_ANALYSIS` | Значення `1` вимикає аналітичні джерела. У production не використовуйте `POSTUP_LOCAL_ANALYSIS_DEMO`. |
 | `POSTUP_ALLOWED_HOSTS` | Точні імена хостів через кому, наприклад `postup.example.org`. |
 | `POSTUP_TRUSTED_ORIGINS` | Точні HTTPS origins через кому, якщо вони потрібні для CSRF. Для одного origin зі збереженим `Host` список може бути порожнім. |
 | `POSTUP_TRUSTED_PROXY_IPS` | IP останнього довіреного проксі, наприклад `127.0.0.1`. |
@@ -26,7 +27,10 @@
 ```sh
 python -m pip install -r server/requirements.txt
 python server/manage.py check --deploy
+python server/manage.py migrate --plan
+# Лише для нової порожньої тестової бази в цьому прикладі
 python server/manage.py migrate --noinput
+python server/manage.py migrate --check
 python server/manage.py collectstatic --noinput
 python server/manage.py createsuperuser
 cd server
@@ -66,13 +70,12 @@ location / {
 
 HSTS застосовується до хоста застосунку. `check --deploy` попереджає про вимкнені includeSubDomains і preload. Рішення щодо цих параметрів залежить від вибраного домену та готовності його піддоменів до HTTPS.
 
-## 3. Windows-збірка для пілоту
+## 3. Windows-збірка
 
-Задайте адреси в PowerShell перед збіркою. Використайте штатний HTTPS origin і перевірте адресу в розділі «Налаштування» встановленої програми.
+Задайте адресу в PowerShell перед збіркою. Використайте штатний HTTPS origin і перевірте адресу в розділі «Налаштування» встановленої програми.
 
 ```powershell
 $env:POSTUP_API_ORIGIN = 'https://postup.example.org'
-$env:VITE_STUDENT_ORIGIN = 'https://postup.example.org'
 npm.cmd ci
 npm.cmd run tauri -- build --target x86_64-pc-windows-msvc
 ```

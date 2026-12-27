@@ -1,4 +1,4 @@
-name: Pilot checks
+name: Поступ · перевірки
 
 on:
   push:
@@ -26,17 +26,29 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v6
+      - run: docker build --target tests -t postup-tests .
       - run: docker build -t postup-ci .
+      - name: Keep fixtures out of the distribution
+        run: |
+          docker run --rm postup-ci python -c "from pathlib import Path; root=Path('server/postup'); assert (root/'api.py').exists() and not list(root.rglob('*_demo.py')) and not list(root.rglob('test*.py'))"
+      - name: Refuse startup on pending migrations
+        run: |
+          set +e
+          docker run --rm postup-ci python server/manage.py migrate --check
+          status=$?
+          set -e
+          test "$status" = 1
       - name: Check migrations and run Django tests
         env:
           POSTUP_DATABASE_URL: postgresql://postgres:local-ci@127.0.0.1:5432/postup
         run: |
           docker run --rm --network host -e POSTUP_DATABASE_URL postup-ci python server/manage.py makemigrations --check --dry-run
-          docker run --rm --network host -e POSTUP_DATABASE_URL postup-ci python server/manage.py test postup
+          docker run --rm --network host -e POSTUP_DATABASE_URL postup-tests python server/manage.py test postup
       - name: Check the built site and database connection
         env:
           POSTUP_DATABASE_URL: postgresql://postgres:local-ci@127.0.0.1:5432/postup
         run: |
+          docker run --rm --network host -e POSTUP_DATABASE_URL postup-ci python server/manage.py migrate --noinput
           docker run --rm --detach --network host --name postup-ci-web -e POSTUP_DATABASE_URL postup-ci
           trap 'docker rm --force postup-ci-web >/dev/null 2>&1 || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:10000/api/health/ >/dev/null
@@ -46,3 +58,24 @@ jobs:
           test -n "$asset"
           curl --fail --silent --show-error "http://127.0.0.1:10000${asset}" >/dev/null
           curl --fail --silent --show-error http://127.0.0.1:10000/static/admin/css/base.css >/dev/null
+
+  windows-local:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+  sqlite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r server/requirements.txt
+      - run: python server/manage.py test postup

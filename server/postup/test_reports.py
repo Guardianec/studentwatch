@@ -1,7 +1,7 @@
 import csv
 import io
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from .models import ActiveRankingRule
 from .ranking_demo import seed_ranking
@@ -18,12 +18,84 @@ class AcademicReportTests(TestCase):
 
     url = "/api/teacher/reports/"
 
+    def test_local_analysis_demo_is_teacher_only_and_has_no_report_payload(self):
+        url = "/api/teacher/local-analysis/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertNotIn("local_analysis_demo", self.client.get("/api/health/").json())
+        with override_settings(LOCAL_ANALYSIS_DEMO=True):
+            self.assertTrue(self.client.get("/api/health/").json()["local_analysis_demo"])
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 204)
+            self.assertEqual(response.content, b"")
+            self.client.force_login(self.demo["pupils"]["daryna"])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.client.force_login(self.demo["admin"])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.client.logout()
+            self.assertEqual(self.client.get(url).status_code, 401)
+
     def read(self, **filters):
         response = self.client.get(self.url, {"year": 2026, **filters})
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         data = response.json()
         return data, {item["key"]: item["count"] for item in data["metrics"]}
+
+    @override_settings(LOCAL_ANALYSIS_DEMO=True, LOCAL_ANALYSIS_RELEASE="0.8.1")
+    def test_planning_separates_records_and_shares(self):
+        report, metrics = self.read()
+        response = self.client.get("/api/teacher/report-evidence/", {"year": 2026}).json()
+        self.assertEqual(response["digest"], report["digest"])
+        facts = response["facts"]
+        self.assertEqual(facts, report["facts"])
+        self.assertEqual(facts["without_confirmation"], [metrics["records"] - metrics["confirmed"]])
+        self.assertEqual(facts["extra_shares"], [metrics["shares"] - metrics["records"]])
+        self.assertEqual(sum(facts["review_queue"] + facts["closed_shares"]), metrics["shares"])
+        self.assertEqual(facts["multi_group_records"], [sum(item["shares"] > 1 for item in report["rows"])])
+        self.assertEqual(facts["already_confirmed_open"], [sum(row["open_shares"] for row in report["rows"] if row["confirmed"])])
+        self.assertEqual(facts["first_confirmation_candidates"], [
+            sum(not row["confirmed"] and row["open_shares"] > 0 for row in report["rows"])])
+        self.assertNotIn("rows", response)
+
+    def test_report_evidence_requires_rc08_and_uses_current_authorized_scope(self):
+        url = "/api/teacher/report-evidence/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with override_settings(LOCAL_ANALYSIS_DEMO=True, LOCAL_ANALYSIS_RELEASE="0.7.0"):
+            self.assertEqual(self.client.get(url).status_code, 404)
+        with override_settings(LOCAL_ANALYSIS_DEMO=True, LOCAL_ANALYSIS_RELEASE="0.8.0"):
+            def evidence(**filters):
+                response = self.client.get(url, {"year": 2026, **filters})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                return response.json()
+
+            report, _ = self.read()
+            first = evidence()
+            self.assertTrue(report["report_analysis"])
+            self.assertEqual(first["digest"], report["digest"])
+            self.assertEqual(first, evidence())
+            self.assertEqual(set(first), {"digest", "scope", "metrics"})
+            self.assertEqual(first["metrics"], {"records": 15, "shares": 19, "confirmed": 13,
+                                                "teams": 1, "team_participations": 2})
+            self.assertEqual(evidence(year=2025)["metrics"]["records"], 0)
+            self.assertNotEqual(evidence(group=self.demo["b"].pk)["scope"], first["scope"])
+            self.assertNotEqual(evidence(version="r2")["scope"], first["scope"])
+            self.assertEqual(self.client.get(url, {"group": self.demo["foreign"].pk}).status_code, 404)
+            member = self.demo["members"][self.demo["a"].pk, "daryna"]
+            member.status = "removed"
+            member.save(update_fields=["status"])
+            changed = evidence()
+            self.assertNotEqual(changed["digest"], first["digest"])
+            self.assertNotEqual(changed["metrics"], first["metrics"])
+            self.client.force_login(self.demo["other"])
+            self.assertNotEqual(evidence()["scope"], first["scope"])
+            self.assertEqual(self.client.get(url, {"group": self.demo["a"].pk}).status_code, 404)
+            self.client.force_login(self.demo["pupils"]["daryna"])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.client.force_login(self.demo["admin"])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.client.logout()
+            self.assertEqual(self.client.get(url).status_code, 401)
 
     def test_report_and_csv_share_totals_and_sources(self):
         report, metrics = self.read()

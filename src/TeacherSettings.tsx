@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ThumbsUp } from 'lucide-react'
 import { version } from '../package.json'
-import { api, apiAddress } from './api'
+import { api, apiAddress, desktop } from './api'
+import LocalAnalysis from './LocalAnalysis'
 import { ErrorNotice, useAction, useResource } from './ui'
 
 export default function TeacherSettings() {
   const [address, setAddress] = useState('—')
-  const health = useResource<{ version: string }>('/api/health/')
+  const health = useResource<{ version: string; local_analysis?: boolean; local_analysis_demo?: boolean }>('/api/health/')
   type Review = { version: string; approved: boolean }
   const review = useResource<Review>('/api/review/')
   const action = useAction()
@@ -20,6 +21,7 @@ export default function TeacherSettings() {
     </dl>
     <ErrorNotice error={health.error} />
     <button className="control" onClick={health.refresh} disabled={health.loading}>Перевірити зв’язок</button>
+    {desktop && (health.data?.local_analysis_demo || health.data?.local_analysis) && <LocalAnalysis />}
     <section className="group-section" aria-labelledby="review-heading">
       <h3 id="review-heading">Перевірка версії</h3>
       <ErrorNotice error={review.error} retry={review.refresh} />

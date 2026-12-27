@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronRight, RefreshCw } from 'lucide-react'
-import { academicYear, api, inviteLink, type Group, type GroupDetail, type Member } from './api'
+import { academicYear, api, apiAddress, inviteLink, type Group, type GroupDetail, type Member } from './api'
+import WorkspaceInsights, { insightsEnabled } from './WorkspaceInsights'
 import { detailRoute, RouteLink, useNavigation } from './navigation'
 import { PortfolioResults } from './PortfolioResults'
 import { ErrorNotice, FieldError, MemberBadge, Modal, useAction, useResource } from './ui'
@@ -56,6 +57,13 @@ export function GroupPanel({ id, changed }: {
   const [notice, setNotice] = useState('')
   const [confirmation, setConfirmation] = useState<{ text: string; label: string; run: () => Promise<void> }>()
   const group = resource.data
+  const [origin, setOrigin] = useState('')
+  useEffect(() => {
+    let active = true
+    void apiAddress().then(value => { if (active) setOrigin(value) }).catch(() => {})
+    return () => { active = false }
+  }, [])
+  const invitationUrl = origin && group?.invitation ? inviteLink(group.invitation.code, origin) : ''
   const selectedTab = params.get('tab')
   const tab = selectedTab === 'manage' || (selectedTab === 'results' && !group?.archived) ? selectedTab : ''
   const approved = (group?.memberships ?? []).filter((member) => member.status === 'approved')
@@ -103,6 +111,7 @@ export function GroupPanel({ id, changed }: {
         {!group.archived && <button aria-pressed={tab === 'results'} onClick={() => updateRoute({ tab: 'results', page: '' })}>Досягнення групи</button>}
         <button aria-pressed={tab === 'manage'} onClick={() => updateRoute({ tab: 'manage', page: '' })}>Керування групою</button>
       </nav>
+      {insightsEnabled && !tab && !group.archived && <WorkspaceInsights key={id} kind="group" id={id} />}
       {!tab && <section className="group-section" aria-labelledby="members-heading">
         <h2 id="members-heading">Учні групи</h2>
         <ul className="member-list">
@@ -134,8 +143,8 @@ export function GroupPanel({ id, changed }: {
         {group.invitation ? <>
           <p className="hint">Діє до {new Date(group.invitation.expires_at).toLocaleDateString('uk-UA')}.</p>
           <div className="copy-field">
-            <input aria-label="Посилання запрошення" value={inviteLink(group.invitation.code)} readOnly onFocus={(event) => event.target.select()} />
-            <button className="control" onClick={() => void copy(inviteLink(group.invitation!.code), 'Посилання скопійовано.')}>Копіювати посилання</button>
+            <input aria-label="Посилання запрошення" value={invitationUrl} readOnly onFocus={(event) => event.target.select()} />
+            <button className="control" disabled={!invitationUrl} onClick={() => void copy(invitationUrl, 'Посилання скопійовано.')}>Копіювати посилання</button>
           </div>
           <div className="copy-field">
             <input aria-label="Код запрошення" value={group.invitation.code} readOnly onFocus={(event) => event.target.select()} />

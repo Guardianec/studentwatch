@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analysis;
+
 use std::{fs, path::PathBuf, time::Duration};
 
 use keyring::Entry;
@@ -26,6 +28,7 @@ struct Transport {
     http: reqwest::Client,
     settings_path: PathBuf,
     credential_service: String,
+    local_http: reqwest::Client,
 }
 
 #[derive(Serialize)]
@@ -54,7 +57,11 @@ fn forget(entry: &Entry) -> Result<(), &'static str> {
 }
 
 #[tauri::command]
-async fn forget_session(transport: State<'_, Transport>) -> Result<(), &'static str> {
+async fn forget_session(
+    transport: State<'_, Transport>,
+    analysis: State<'_, analysis::Analysis>,
+) -> Result<(), &'static str> {
+    analysis.clear_session();
     forget(&transport.connection.lock().await.credential)
 }
 
@@ -85,9 +92,26 @@ fn setup_state(transport: State<'_, Transport>, complete: bool) -> Result<bool, 
 #[tauri::command]
 async fn configure_connection(
     transport: State<'_, Transport>,
+    analysis: State<'_, analysis::Analysis>,
     address: String,
 ) -> Result<String, &'static str> {
     let origin = Url::parse(address.trim()).map_err(|_| "address")?;
+    if matches!(
+        transport.credential_service.as_str(),
+        "ua.postup.desktop.rc090" | "ua.postup.desktop.rc091" | "ua.postup.desktop.rc100"
+    ) && (origin.scheme() != "http"
+        || !matches!(origin.host_str(), Some("127.0.0.1" | "localhost"))
+        || origin.port()
+            != Some(if transport.credential_service.ends_with("100") {
+                18514
+            } else if transport.credential_service.ends_with("091") {
+                18513
+            } else {
+                18512
+            }))
+    {
+        return Err("address");
+    }
     if !valid_origin(&origin) {
         return Err("address");
     }
@@ -97,6 +121,11 @@ async fn configure_connection(
     let mut response = transport
         .http
         .get(health_url)
+        .timeout(Duration::from_secs(if origin.scheme() == "https" {
+            90
+        } else {
+            8
+        }))
         .send()
         .await
         .map_err(|_| "network")?;
@@ -129,6 +158,7 @@ async fn configure_connection(
     let temporary = transport.settings_path.with_extension("tmp");
     fs::write(&temporary, origin.as_str()).map_err(|_| "configuration")?;
     fs::rename(&temporary, &transport.settings_path).map_err(|_| "configuration")?;
+    analysis.clear_session();
     *connection = Connection { origin, credential };
     Ok(version.to_owned())
 }
@@ -180,6 +210,10 @@ async fn api_download(
     Ok(Response::new(bytes))
 }
 
+fn release_analysis(service: &str, origin: &Url) -> bool {
+    service == "ua.postup.desktop" && valid_origin(origin) && origin.scheme() == "https"
+}
+
 async fn send(
     transport: &Transport,
     path: &str,
@@ -215,8 +249,41 @@ async fn send(
         }
         url.set_query(Some(query));
     }
-    let mut request = transport
-        .http
+    let insight_evidence = path.starts_with(analysis::insights::EVIDENCE);
+    let http = if matches!(path, analysis::GATE | analysis::report::EVIDENCE) || insight_evidence {
+        if method != Method::GET || body.is_some() || (path == analysis::GATE && query.is_some()) {
+            return Err("forbidden");
+        }
+        if release_analysis(&transport.credential_service, &connection.origin) {
+            &transport.http
+        } else {
+            let allowed_port = match (transport.credential_service.as_str(), path) {
+                ("ua.postup.desktop.rc07", analysis::GATE) => Some(18507),
+                ("ua.postup.desktop.rc08", _) if !insight_evidence => Some(18508),
+                ("ua.postup.desktop.rc08insights", _) => Some(18509),
+                ("ua.postup.desktop.rc08activities", _) => Some(18510),
+                ("ua.postup.desktop.rc081", _) => Some(18511),
+                ("ua.postup.desktop.rc090", _) => Some(18512),
+                ("ua.postup.desktop.rc091", _) => Some(18513),
+                ("ua.postup.desktop.rc100", _) => Some(18514),
+                _ => None,
+            };
+            if allowed_port.is_none()
+                || connection.origin.scheme() != "http"
+                || !matches!(
+                    connection.origin.host_str(),
+                    Some("127.0.0.1" | "localhost")
+                )
+                || connection.origin.port() != allowed_port
+            {
+                return Err("forbidden");
+            }
+            &transport.local_http
+        }
+    } else {
+        &transport.http
+    };
+    let mut request = http
         .request(method, url)
         .header(
             header::ORIGIN,
@@ -256,6 +323,9 @@ async fn send(
     Ok(response)
 }
 
+#[cfg(test)]
+mod release_tests;
+
 fn main() {
     let origin = Url::parse(API_ORIGIN).expect("invalid POSTUP_API_ORIGIN");
     assert!(
@@ -275,7 +345,15 @@ fn main() {
             api_origin,
             configure_connection,
             setup_state,
-            forget_session
+            forget_session,
+            analysis::analysis_status,
+            analysis::analysis_open_source,
+            analysis::analysis_download,
+            analysis::analysis_cancel,
+            analysis::analysis_run,
+            analysis::brief::local_brief,
+            analysis::report::report_analysis,
+            analysis::insights::insight_guidance
         ])
         .setup(move |app| {
             let directory = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
@@ -286,6 +364,23 @@ fn main() {
                 .ok()
                 .and_then(|address| Url::parse(address.trim()).ok())
                 .filter(valid_origin)
+                .filter(|url| {
+                    !matches!(
+                        app.config().identifier.as_str(),
+                        "ua.postup.desktop.rc090"
+                            | "ua.postup.desktop.rc091"
+                            | "ua.postup.desktop.rc100"
+                    ) || (url.scheme() == "http"
+                        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+                        && url.port()
+                            == Some(if app.config().identifier.ends_with("100") {
+                                18514
+                            } else if app.config().identifier.ends_with("091") {
+                                18513
+                            } else {
+                                18512
+                            }))
+                })
                 .unwrap_or(origin);
             let credential_service = app.config().identifier.clone();
             let credential =
@@ -295,7 +390,9 @@ fn main() {
                 http,
                 settings_path,
                 credential_service,
+                local_http: analysis::client(),
             });
+            app.manage(analysis::Analysis::new(directory.join("local-analysis")));
             let config = &app.config().app.windows[0];
             let dev_origin = if cfg!(debug_assertions) {
                 app.config().build.dev_url.as_ref().map(|url| url.origin())
