@@ -79,6 +79,31 @@ class AcademicProfile(models.Model):
     revision = models.PositiveIntegerField(default=0)
 
 
+class Opportunity(models.Model):
+    class Meta:
+        verbose_name = "активність"
+        verbose_name_plural = "активності"
+
+    def __str__(self):
+        return self.title
+
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=140)
+    format = models.CharField(max_length=40)
+    audience = models.CharField(max_length=12)
+    tags = models.JSONField(default=list)
+    starts_on = models.DateField()
+    deadline = models.DateField()
+    available = models.BooleanField(default=True)
+    beginner = models.BooleanField(default=False)
+    conditions = models.CharField(max_length=240)
+    next_step = models.CharField(max_length=240)
+    source = models.CharField(max_length=160)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    min_grade = models.PositiveSmallIntegerField(null=True, blank=True)
+    max_grade = models.PositiveSmallIntegerField(null=True, blank=True)
+
+
 class CompetitionCategory(models.Model):
     slug = models.SlugField(unique=True)
     name = models.CharField(max_length=120)

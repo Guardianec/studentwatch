@@ -1,3 +1,4 @@
+import Guide from './Guide'
 import { useEffect, useState } from 'react'
 import { Bell, BookOpen, FolderOpen, House, Plus, UserRound } from 'lucide-react'
 import { api, type Membership, type User } from './api'
@@ -59,6 +60,7 @@ export default function Student({ user, update, invite, setInvite }: {
         </RouteLink>
       })}
     </nav>
+    <Guide key={user.role + user.id} user={user} />
     <main className="standard-page student-page view-enter" id="student-content" key={path} tabIndex={-1}>
       {page === 'home' && <StudentHome user={user} invitation={Boolean(invite)} />}
       {page === 'groups' && <StudentGroups invite={invite} setInvite={setInvite} />}

@@ -14,7 +14,9 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .middleware import limit
 from .models import ReleaseApproval, User
 
-VERSION = "0.6.0"
+VERSION = "1.0.0"
+if settings.LOCAL_ANALYSIS_DEMO:
+    VERSION = {"0.8-rc2": "0.8.0", "0.8-rc3": "0.8.0"}.get(settings.LOCAL_ANALYSIS_RELEASE, settings.LOCAL_ANALYSIS_RELEASE)
 IDENTIFIER = re.compile(r"[a-z0-9._-]{3,40}", re.ASCII)
 
 
@@ -97,9 +99,26 @@ def throttled(request, scope, maximum, seconds):
     return None
 
 
+def analysis_available(request):
+    return settings.LOCAL_ANALYSIS_DEMO or (settings.LOCAL_ANALYSIS_HTTPS and request.is_secure())
+
+
 @require_GET
 def health(request):
-    return JsonResponse({"service": "postup", "status": "ok", "version": VERSION})
+    status = {"service": "postup", "status": "ok", "version": VERSION}
+    if settings.LOCAL_ANALYSIS_DEMO:
+        status["local_analysis_demo"] = True
+    elif analysis_available(request):
+        status["local_analysis"] = True
+    return JsonResponse(status)
+
+
+@require_GET
+@endpoint(User.Role.TEACHER)
+def local_analysis(request):
+    if not analysis_available(request):
+        return error("missing", "Локальний аналіз недоступний.", 404)
+    return HttpResponse(status=204)
 
 
 @require_http_methods(["GET", "HEAD"])

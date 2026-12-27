@@ -1,18 +1,80 @@
 import json
 
+from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.template.response import TemplateResponse
 
+from .insights import ACTIVITY_FORMATS, TOPICS
 from .models import (
     Achievement, ActiveRankingRule, Competition, CompetitionCategory, CompetitionCycle, CompetitionStage,
-    RankingRule, ReleaseApproval,
+    Opportunity, RankingRule, ReleaseApproval,
     TeamParticipation, User,
 )
 from .portfolio import duplicate_key, event, reset_reviews, update_record
 from .ranking_rules import LEVELS, OUTCOMES, activate, compile_definition, points, publish, starter_definition
+
+
+class OpportunityForm(forms.ModelForm):
+    format = forms.ChoiceField(label="Формат", choices=[(name, name) for name in ACTIVITY_FORMATS])
+    tags = forms.MultipleChoiceField(label="Напрями", widget=forms.CheckboxSelectMultiple,
+                                     choices=[(key, item[0]) for key, item in TOPICS.items()])
+    audience = forms.ChoiceField(label="Для кого", choices=[("student", "Учень"), ("group", "Група")])
+
+    class Meta:
+        model = Opportunity
+        exclude = ("verified_at",)
+        labels = {"teacher": "Учитель", "title": "Назва", "starts_on": "Початок", "deadline": "Завершення набору",
+                  "available": "Набір відкрито", "beginner": "Для початківців", "conditions": "Умови",
+                  "next_step": "Наступний крок", "source": "Джерело", "min_grade": "Від класу", "max_grade": "До класу"}
+        help_texts = {"source": "Вкажіть джерело для перевірки без особистих даних. Після зміни умов учитель має підтвердити картку знову."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teacher"].queryset = User.objects.filter(role=User.Role.TEACHER, is_active=True, is_staff=False)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("deadline") and data.get("starts_on") and data["deadline"] > data["starts_on"]:
+            self.add_error("deadline", "Завершіть набір до початку активності або того самого дня.")
+        low, high = data.get("min_grade"), data.get("max_grade")
+        if low is not None or high is not None:
+            if data.get("audience") == "group":
+                self.add_error("min_grade", "Для цілої групи залиште обидва поля класу порожніми.")
+            elif not 1 <= (1 if low is None else low) <= (12 if high is None else high) <= 12:
+                self.add_error("min_grade", "Вкажіть класи від 1 до 12 у порядку зростання.")
+        return data
+
+    def save(self, commit=True):
+        if self.has_changed():
+            self.instance.verified_at = None
+        return super().save(commit)
+
+
+@admin.register(Opportunity)
+class OpportunityAdmin(admin.ModelAdmin):
+    form = OpportunityForm
+    list_display = ("activity", "owner", "until", "verified")
+    search_fields = ("title", "teacher__username")
+    list_select_related = ("teacher",)
+
+    @admin.display(description="Активність", ordering="title")
+    def activity(self, obj):
+        return obj.title
+
+    @admin.display(description="Учитель", ordering="teacher__username")
+    def owner(self, obj):
+        return obj.teacher
+
+    @admin.display(description="Набір до", ordering="deadline")
+    def until(self, obj):
+        return obj.deadline
+
+    @admin.display(description="Перевірено", boolean=True)
+    def verified(self, obj):
+        return obj.verified_at is not None
 
 
 @admin.register(User)

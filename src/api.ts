@@ -218,8 +218,7 @@ export function saveFile(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function inviteLink(code: string) {
-  const origin = import.meta.env.VITE_STUDENT_ORIGIN || 'http://127.0.0.1:1420'
+export function inviteLink(code: string, origin: string) {
   return new URL('/#join/' + code, origin).href
 }
 

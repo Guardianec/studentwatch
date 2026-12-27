@@ -1,5 +1,6 @@
 import { ArrowRight, ChevronRight, Inbox } from 'lucide-react'
 import { academicYear, type Group } from './api'
+import WorkspaceInsights, { insightsEnabled } from './WorkspaceInsights'
 import { detailRoute, RouteLink, useNavigation } from './navigation'
 import { AchievementRows, AcademicSearch, GroupFilter, PageButtons, PortfolioResults, YearFilter } from './PortfolioResults'
 import { ProfileDetails } from './Profile'
@@ -122,6 +123,7 @@ export function StudentWorkspace({ id }: { id: number }) {
       <ul className="group-tags" aria-label="Групи учня">{profile.groups.map((item) => <li key={item.id}>
         <RouteLink to={detailRoute('/groups/' + item.id, route)}>{item.name} · {academicYear(item.year)}</RouteLink>
       </li>)}</ul>
+      {insightsEnabled && <WorkspaceInsights key={id} kind="student" id={id} />}
       <section className="portfolio-section"><h2>Академічне портфоліо</h2>
         <PortfolioResults teacher studentId={id} groups={profile.groups}
           recordRoute={(item) => detailRoute('/achievements/' + item.id, route)} />

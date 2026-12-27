@@ -28,7 +28,7 @@ export function ServerSetup({ connected, skip, busy, error }: {
           onChange={(event) => { setAddress(event.target.value); action.clearError() }} disabled={reading || action.busy}
           aria-describedby="setup-address-help" aria-invalid={action.error?.code === 'address' || undefined} />
       </label>
-      <p id="setup-address-help" className="hint">Вкажіть повну адресу з https://. Для локального демо підходить http://127.0.0.1.</p>
+      <p id="setup-address-help" className="hint">Вкажіть повну адресу сервера з https://. Для роботи на цьому ПК можна використати http://127.0.0.1 з номером порту.</p>
       <ErrorNotice error={action.error ?? error} />
       {action.busy && <p role="status">Перевіряємо зв’язок із сервером…</p>}
       <div className="actions">

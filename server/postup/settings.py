@@ -77,6 +77,19 @@ if PRODUCTION:
     if any("*" in origin or not origin.startswith("https://") for origin in CSRF_TRUSTED_ORIGINS):
         raise ImproperlyConfigured("POSTUP_TRUSTED_ORIGINS requires explicit HTTPS origins")
 
+LOCAL_ANALYSIS_DEMO = os.getenv("POSTUP_LOCAL_ANALYSIS_DEMO") == "1"
+# Demo data and deployment capabilities must never share an activation flag.
+LOCAL_ANALYSIS_RELEASE = "1.0.0" if PRODUCTION else os.getenv("POSTUP_LOCAL_ANALYSIS_RELEASE", "0.7.0")
+LOCAL_ANALYSIS_HTTPS = PRODUCTION and os.getenv("POSTUP_DISABLE_LOCAL_ANALYSIS") != "1"
+if LOCAL_ANALYSIS_DEMO:
+    if LOCAL_ANALYSIS_RELEASE not in ("0.7.0", "0.8.0", "0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+        raise ImproperlyConfigured("Unknown local analysis demo release")
+    QA_ANALYSIS_DIR = (BASE_DIR.parent / ".qa" / LOCAL_ANALYSIS_RELEASE).resolve()
+    database = DATABASES["default"]
+    if (PRODUCTION or database["ENGINE"] != "django.db.backends.sqlite3"
+            or Path(database["NAME"]).resolve().parent != QA_ANALYSIS_DIR):
+        raise ImproperlyConfigured("Local analysis demo requires the isolated SQLite database")
+
 ROOT_URLCONF = "postup.urls"
 WSGI_APPLICATION = "postup.wsgi.application"
 INSTALLED_APPS = [
@@ -96,7 +109,9 @@ MIDDLEWARE = [
 ]
 if SERVE_WEB:
     MIDDLEWARE.insert(2, "whitenoise.middleware.WhiteNoiseMiddleware")
-    WHITENOISE_ROOT = BASE_DIR.parent / "dist"
+    WHITENOISE_ROOT = QA_ANALYSIS_DIR / "web" if LOCAL_ANALYSIS_DEMO else BASE_DIR.parent / "dist"
+    if LOCAL_ANALYSIS_DEMO and LOCAL_ANALYSIS_RELEASE == "1.0.0" and os.getenv("POSTUP_QA_REFRESH") == "1":
+        WHITENOISE_ROOT = QA_ANALYSIS_DIR / "release" / "web"
     WHITENOISE_ALLOW_ALL_ORIGINS = False
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
