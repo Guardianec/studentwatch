@@ -40,11 +40,11 @@ ACTIVITY_FORMATS = {
 
 
 def activity_ai():
-    return settings.LOCAL_ANALYSIS_RELEASE in ("0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0")
+    return settings.LOCAL_ANALYSIS_RELEASE in ("0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1")
 
 
 def enabled(request):
-    if not analysis_available(request) or settings.LOCAL_ANALYSIS_RELEASE not in ("0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+    if not analysis_available(request) or settings.LOCAL_ANALYSIS_RELEASE not in ("0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1"):
         missing()
 
 
@@ -166,7 +166,7 @@ def recommend(user, audience, today, declared, experience, focus, grade=None):
     ranked.sort(key=lambda candidate: (-candidate[0], candidate[1].deadline, candidate[1].pk))
     if not focus and ranked and ranked[0][0] > 0:
         ranked = [candidate for candidate in ranked if candidate[0] > 0]
-    selected = varied_pool(ranked) if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0") else ranked[:MODEL_POOL]
+    selected = varied_pool(ranked) if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1") else ranked[:MODEL_POOL]
     pool = sorted(selected, key=lambda row: fingerprint([row[1].pk])) if activity_ai() else []
     picked, formats = [], set()
     while ranked and len(picked) < 3:
@@ -200,7 +200,7 @@ def student_overview(user, identifier, today, focus):
     missing_topics = [TOPICS[key][0] for key in sorted(stated - observed.keys())]
     result = {"kind": "student", "small": False, "since": season, "events": events, "themes": tried,
               "interests": interests, "gaps": missing_topics, "opportunities": activities}
-    if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+    if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1"):
         # Null denotes an incomplete window at the start of the academic year.
         ages = [(today - record.starts_on).days for record, _ in records]
         windows = [sum(n * 30 <= age < (n + 1) * 30 for age in ages)
@@ -248,7 +248,7 @@ def group_overview(user, identifier, today, focus):
     declared = {key for key, count in counts.items() if publish(count)}
     activities, candidates, choices = recommend(user, "group", today, declared, supported, focus)
     values = [point["count"] for point in series]
-    plan = None if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0") else forecast(values)
+    plan = None if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1") else forecast(values)
     if plan is not None:
         plan["month"] = today.replace(day=1)
     total_participants = len(set().union(*participants.values()))
@@ -256,7 +256,7 @@ def group_overview(user, identifier, today, focus):
               "interests": [TOPICS[key][0] for key in sorted(declared)],
               "plan": plan, "coverage": f"{total_participants // 5 * 5}–{total_participants // 5 * 5 + 4}"
               if publish(total_participants) else None, "opportunities": activities}
-    if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+    if settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1"):
         projections = outlook(values)
         facts = {"monthly_records": values,
                  **{key: [1 if key in declared else None, len(themed[key]) if key in supported else None]
@@ -341,7 +341,7 @@ def verify_opportunity(request, pk):
     item = Opportunity.objects.select_for_update().filter(pk=pk, teacher=request.user).first()
     if item is None:
         missing()
-    if settings.LOCAL_ANALYSIS_RELEASE == "1.0.0" and data.get("revision") != review_card(item)["revision"]:
+    if settings.LOCAL_ANALYSIS_RELEASE in ("1.0.0", "1.0.1") and data.get("revision") != review_card(item)["revision"]:
         raise ApiError("conflict", "Картка змінилася. Оновіть каталог і перечитайте умови.", 409)
     item.verified_at = timezone.now() if verified else None
     item.save(update_fields=["verified_at"])

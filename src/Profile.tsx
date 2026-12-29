@@ -77,7 +77,7 @@ function ProfileForm({ profile, save, cancel }: {
   }}>
     <fieldset disabled={action.busy}>
       <legend>Навчання</legend>
-      <p className="hint">Усі поля, крім ПІБ, необов’язкові.</p>
+      <p className="hint">Усі поля, крім ПІБ, необов’язкові. Профіль бачать учителі ваших груп. Не вказуйте домашню адресу, телефон чи приватні посилання.</p>
       {field('full_name', 'ПІБ', 120)}
       {field('school', 'Заклад освіти', 160, 'Наприклад, Ліцей № 7')}
       <div className="field-grid">
@@ -105,6 +105,10 @@ function ProfileForm({ profile, save, cancel }: {
     </fieldset>
     <fieldset disabled={action.busy}>
       <legend>Академічні посилання</legend>
+      <label><input type="checkbox" checked={form.share_location_links === true}
+        onChange={event => setForm({ ...form, share_location_links: event.target.checked })} />
+        Показувати вчителям моїх груп населений пункт і посилання з профілю</label>
+      <p className="hint">Якщо зняти позначку, ці дані залишаться у вашому профілі. Посилання в поданих досягненнях залишаться видимими.</p>
       <label>Посилання на профілі
         <textarea value={links} onChange={(event) => setLinks(event.target.value)} maxLength={2510} rows={3}
           placeholder="https://github.com/…" aria-describedby="profile-links-hint"

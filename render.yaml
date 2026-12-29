@@ -14,3 +14,5 @@ services:
         sync: false
       - key: POSTUP_DATABASE_URL
         sync: false
+      - key: POSTUP_FIELD_KEYS
+        sync: false

@@ -46,6 +46,9 @@ def filters(request, records, *, search_student):
         records = records.filter(participation=participation)
     if params.get("result_kind") in Achievement.Result.values:
         records = records.filter(result_kind=params["result_kind"])
+    names = {}
+    if search_student and params.get("search"):
+        names = dict(User.objects.filter(pk__in=records.values("owner_id")).values_list("pk", "full_name"))
     for term in params.get("search", "").replace("\x00", "")[:120].split()[:8]:
         variants = {term, term.lower(), term.upper(), term.capitalize()}
         matching = Q()
@@ -53,8 +56,8 @@ def filters(request, records, *, search_student):
             matching |= (Q(competition__name__icontains=spelling) | Q(competition_proposal__icontains=spelling)
                          | Q(stage_proposal__icontains=spelling) | Q(stage__name__icontains=spelling)
                          | Q(award__icontains=spelling) | Q(placement__icontains=spelling) | Q(section__icontains=spelling))
-            if search_student:
-                matching |= Q(owner__full_name__icontains=spelling)
+        if search_student:
+            matching |= Q(owner_id__in=[pk for pk, name in names.items() if term.casefold() in name.casefold()])
         records = records.filter(matching)
     doc = params.get("document")
     if doc == "present":
@@ -167,10 +170,15 @@ def portfolio_list(request, *, queue=False):
         # Keep the v0.3.0 list contract for existing Windows installations.
         page, window = {}, slice(None)
     sort = {"recent": ("-updated_at",), "oldest": (F("starts_on").asc(nulls_last=True), "created_at"),
-            "student": ("owner__full_name",), "competition": ("competition__name", "competition_proposal")}
+            "competition": ("competition__name", "competition_proposal")}
     ordering = sort.get(request.GET.get("sort"), (F("starts_on").desc(nulls_last=True), "-created_at"))
     filtered = record_rows(records, shares, (*ordering, "id"))
-    rows = [record_row(record, role) for record in filtered[window]]
+    if request.GET.get("sort") == "student":
+        identifiers = sorted(records.values_list("pk", "owner__full_name"), key=lambda r: (r[1].casefold(), r[0]))[window]
+        batch = {r.pk: r for r in filtered.filter(pk__in=[pk for pk, _ in identifiers])}
+        rows = [record_row(batch[pk], role) for pk, _ in identifiers if pk in batch]
+    else:
+        rows = [record_row(record, role) for record in filtered[window]]
     return JsonResponse({"records": rows, "counts": totals, **page})
 
 

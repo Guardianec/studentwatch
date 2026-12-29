@@ -250,7 +250,7 @@ class ConcurrentReviewTests(TransactionTestCase):
 class ReviewMigrationTests(TransactionTestCase):
     def test_existing_result_shares_evidence_and_events_are_preserved(self):
         previous = [("postup", "0003_portfolio")]
-        current = [("postup", "0004_review")]
+        current = [("postup", "0010_vault")]
         executor = MigrationExecutor(connection)
         executor.migrate(previous)
         try:

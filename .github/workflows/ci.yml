@@ -30,11 +30,11 @@ jobs:
       - run: docker build -t postup-ci .
       - name: Keep fixtures out of the distribution
         run: |
-          docker run --rm postup-ci python -c "from pathlib import Path; root=Path('server/postup'); assert (root/'api.py').exists() and not list(root.rglob('*_demo.py')) and not list(root.rglob('test*.py'))"
+          docker run --rm -e POSTUP_MODE=development postup-ci python -c "from pathlib import Path; root=Path('server/postup'); assert (root/'api.py').exists() and not list(root.rglob('*_demo.py')) and not list(root.rglob('test*.py'))"
       - name: Refuse startup on pending migrations
         run: |
           set +e
-          docker run --rm postup-ci python server/manage.py migrate --check
+          docker run --rm -e POSTUP_MODE=development postup-ci python server/manage.py migrate --check
           status=$?
           set -e
           test "$status" = 1
@@ -42,14 +42,15 @@ jobs:
         env:
           POSTUP_DATABASE_URL: postgresql://postgres:local-ci@127.0.0.1:5432/postup
         run: |
-          docker run --rm --network host -e POSTUP_DATABASE_URL postup-ci python server/manage.py makemigrations --check --dry-run
-          docker run --rm --network host -e POSTUP_DATABASE_URL postup-tests python server/manage.py test postup
+          docker run --rm --network host -e POSTUP_MODE=development -e POSTUP_DATABASE_URL postup-ci python server/manage.py makemigrations --check --dry-run
+          docker run --rm --network host -e POSTUP_MODE=development -e POSTUP_DATABASE_URL postup-tests python server/manage.py test postup
       - name: Check the built site and database connection
         env:
           POSTUP_DATABASE_URL: postgresql://postgres:local-ci@127.0.0.1:5432/postup
         run: |
-          docker run --rm --network host -e POSTUP_DATABASE_URL postup-ci python server/manage.py migrate --noinput
-          docker run --rm --detach --network host --name postup-ci-web -e POSTUP_DATABASE_URL postup-ci
+          export POSTUP_FIELD_KEYS="ci:$(openssl rand -base64 32)"
+          docker run --rm --network host -e POSTUP_MODE=development -e POSTUP_DATABASE_URL -e POSTUP_FIELD_KEYS postup-ci python server/manage.py migrate --noinput
+          docker run --rm --detach --network host --name postup-ci-web -e POSTUP_MODE=development -e POSTUP_DATABASE_URL -e POSTUP_FIELD_KEYS postup-ci
           trap 'docker rm --force postup-ci-web >/dev/null 2>&1 || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:10000/api/health/ >/dev/null
           curl --fail --silent --show-error http://127.0.0.1:10000/api/session/ >/dev/null

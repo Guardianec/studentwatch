@@ -27,9 +27,10 @@ class TrustedProxy:
         return self.get_response(request)
 
 
-def limit(request, scope, maximum, seconds):
+def limit(request, scope, maximum, seconds, *, account=False):
     now = timezone.now()
-    key = sha256(f"{scope}:{request.META.get('REMOTE_ADDR', '')}".encode()).hexdigest()
+    address = "" if account else request.META.get("REMOTE_ADDR", "")
+    key = sha256(f"{scope}:{address}".encode()).hexdigest()
     with transaction.atomic():
         bucket, _ = RateBucket.objects.select_for_update().get_or_create(key=key, defaults={"expires_at": now})
         if bucket.expires_at <= now:
@@ -52,6 +53,12 @@ class ApiHeaders:
             if wait:
                 return HttpResponse("Забагато спроб. Спробуйте пізніше.", status=429, headers={"Retry-After": str(wait)})
         response = self.get_response(request)
+        if request.path in ("/", "/index.html") or request.path.startswith("/admin/"):
+            response.setdefault("Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; "
+                "base-uri 'none'; form-action 'self'; connect-src 'self'")
+            response.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if request.path.startswith("/api/"):
             response.setdefault("Cache-Control", "no-store")
         return response

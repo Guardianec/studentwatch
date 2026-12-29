@@ -14,7 +14,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .middleware import limit
 from .models import ReleaseApproval, User
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 if settings.LOCAL_ANALYSIS_DEMO:
     VERSION = {"0.8-rc2": "0.8.0", "0.8-rc3": "0.8.0"}.get(settings.LOCAL_ANALYSIS_RELEASE, settings.LOCAL_ANALYSIS_RELEASE)
 IDENTIFIER = re.compile(r"[a-z0-9._-]{3,40}", re.ASCII)
@@ -208,6 +208,11 @@ def sign_in(request):
         return error("credentials", "Логін або пароль не збігаються.", 401)
     if user_role(user) != client:
         return error("forbidden", "Цей обліковий запис належить до іншого кабінету.", 403)
+    from .security import factor_error
+    request.audit_actor = user.pk
+    message = factor_error(request, user, data.get("otp"))
+    if message:
+        return error("otp", message, 403)
     login(request, user)
     return JsonResponse(session_data(request))
 

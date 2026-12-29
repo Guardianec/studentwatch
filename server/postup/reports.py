@@ -206,7 +206,7 @@ def read_report(request):
         "categories": [{"name": key, **value} for key, value in sorted(categories.items(), key=lambda item: normalized(item[0]))],
         "students": student_rows, "rows": rows,
     }
-    if analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0"):
+    if analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1"):
         states = Counter()
         for group in result["groups"]:
             states.update(group["states"])
@@ -230,7 +230,7 @@ def read_report(request):
 
 
 def report_analysis_available(request):
-    return analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.0", "0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0")
+    return analysis_available(request) and settings.LOCAL_ANALYSIS_RELEASE in ("0.8.0", "0.8-rc2", "0.8-rc3", "0.8.1", "0.9.0", "0.9.1", "1.0.0", "1.0.1")
 
 
 @require_GET

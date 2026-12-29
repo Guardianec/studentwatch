@@ -65,9 +65,14 @@ def strings(data, field, count, maximum, *, urls=False):
     return list(dict.fromkeys(value for raw in values if (value := clean({field: raw}, field, maximum))))
 
 
-def profile_data(user, profile):
-    return {"id": user.pk, "full_name": user.full_name, **{field: getattr(profile, field) for field in PROFILE_TEXT},
+def profile_data(user, profile, *, teacher=False):
+    result = {"id": user.pk, "full_name": user.full_name, **{field: getattr(profile, field) for field in PROFILE_TEXT},
             "interests": profile.interests, "links": profile.links, "revision": profile.revision}
+    if not teacher:
+        result["share_location_links"] = profile.share_location_links
+    elif not profile.share_location_links:
+        result.update(locality="", links=[])
+    return result
 
 
 @require_http_methods(["GET", "PATCH", "POST"])
@@ -87,6 +92,10 @@ def my_profile(request):
             for field, maximum in PROFILE_TEXT.items():
                 if field in data:
                     setattr(profile, field, text_field(data, field, 0, maximum))
+            if "share_location_links" in data:
+                if type(data["share_location_links"]) is not bool:
+                    invalid({"share_location_links": "Оберіть, чи показувати ці дані."})
+                profile.share_location_links = data["share_location_links"]
             if "interests" in data:
                 profile.interests = strings(data, "interests", 12, 60)
             if "links" in data:
@@ -111,7 +120,7 @@ def student_profile(request, student_id):
     if student is None:
         missing()
     groups = teacher_memberships(request.user).filter(student_id=student_id).order_by("group__name")
-    return JsonResponse(profile_data(student, getattr(student, "academic_profile", None) or AcademicProfile()) | {
+    return JsonResponse(profile_data(student, getattr(student, "academic_profile", None) or AcademicProfile(), teacher=True) | {
         "groups": [{"id": item.group_id, "name": item.group.name, "year": item.group.year}
                    for item in groups.select_related("group")],
     })
@@ -511,8 +520,9 @@ def submit(request, record_id):
                 raise ApiError("conflict", REVISION_MESSAGE, 409)
         elif (record.status == Status.SUBMITTED and not record.changes_draft and data.get("revision") == record.revision - 1
               and data.get("group_ids") == list(active_shares(record).order_by("membership__group_id").values_list("membership__group_id", flat=True))
-              and AchievementEvent.objects.filter(achievement_id=record.pk, version=record.version,
-                action__in=("submitted", "resubmitted"), details__input_revision=data.get("revision")).exists()):
+              and any(details.get("input_revision") == data.get("revision") for details in
+                      AchievementEvent.objects.filter(achievement_id=record.pk, version=record.version,
+                          action__in=("submitted", "resubmitted")).values_list("details", flat=True))):
             return JsonResponse(record_data(record, request.user))
         check_revision(data.get("revision"), record.revision)
         resubmitting = record.status != Status.DRAFT

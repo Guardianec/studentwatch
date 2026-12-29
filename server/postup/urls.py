@@ -2,12 +2,14 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import path
 
-from . import api, attachments, groups, insights, portfolio, ranking, reports, review, workspace
+from . import api, attachments, groups, insights, portfolio, ranking, reports, review, security, workspace
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", api.health),
     path("api/session/", api.session),
+    path("api/security/", security.account),
+    path("api/security/enroll/", security.enroll),
     path("api/login/", api.sign_in),
     path("api/logout/", api.sign_out),
     path("api/register/", api.register),

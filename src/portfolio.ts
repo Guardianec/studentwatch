@@ -1,5 +1,5 @@
 export type Profile = {
-  id: number; full_name: string; school: string; grade: string; locality: string;
+  id: number; full_name: string; school: string; grade: string; locality: string; share_location_links?: boolean;
   interests: string[]; about: string; goals: string; skills: string; links: string[]; revision: number
 }
 

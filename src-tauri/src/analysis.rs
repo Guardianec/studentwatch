@@ -751,6 +751,7 @@ pub async fn analysis_download(
             | "ua.postup.desktop.rc090"
             | "ua.postup.desktop.rc091"
             | "ua.postup.desktop.rc100"
+            | "ua.postup.desktop.rc101"
     ) {
         return Err("forbidden");
     }

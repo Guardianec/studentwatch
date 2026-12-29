@@ -1,5 +1,7 @@
 import uuid
 
+from .vault import PrivateJSON, PrivateText, document_context, seal, unseal
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
@@ -13,7 +15,10 @@ class User(AbstractUser):
         STUDENT = "student", "Учень"
         TEACHER = "teacher", "Учитель"
 
-    full_name = models.CharField("ПІБ", max_length=120)
+    first_name = PrivateText("Ім’я", max_length=150, blank=True)
+    last_name = PrivateText("Прізвище", max_length=150, blank=True)
+    email = PrivateText("Електронна адреса", max_length=254, blank=True)
+    full_name = PrivateText("ПІБ", max_length=120)
     role = models.CharField("Роль", max_length=7, choices=Role, default=Role.STUDENT)
 
     def clean(self):
@@ -25,9 +30,9 @@ class StudyGroup(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="study_groups")
     name = models.CharField(max_length=100)
     year = models.PositiveSmallIntegerField()
-    description = models.CharField(max_length=500, blank=True)
+    description = PrivateText(max_length=500, blank=True)
     archived = models.BooleanField(default=False)
-    invite_seed = models.CharField(max_length=32, blank=True)
+    invite_seed = PrivateText(max_length=32, blank=True)
     invite_digest = models.CharField(max_length=64, null=True, unique=True)
     invite_expires_at = models.DateTimeField(null=True)
 
@@ -68,14 +73,15 @@ class ReleaseApproval(models.Model):
 
 class AcademicProfile(models.Model):
     student = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="academic_profile")
-    school = models.CharField(max_length=160, blank=True)
-    grade = models.CharField(max_length=40, blank=True)
-    locality = models.CharField(max_length=100, blank=True)
-    interests = models.JSONField(default=list, blank=True)
-    about = models.TextField(max_length=800, blank=True)
-    goals = models.TextField(max_length=800, blank=True)
-    skills = models.TextField(max_length=500, blank=True)
-    links = models.JSONField(default=list, blank=True)
+    school = PrivateText(max_length=160, blank=True)
+    grade = PrivateText(max_length=40, blank=True)
+    share_location_links = models.BooleanField(default=False)
+    locality = PrivateText(max_length=100, blank=True)
+    interests = PrivateJSON(default=list, blank=True)
+    about = PrivateText(max_length=800, blank=True)
+    goals = PrivateText(max_length=800, blank=True)
+    skills = PrivateText(max_length=500, blank=True)
+    links = PrivateJSON(default=list, blank=True)
     revision = models.PositiveIntegerField(default=0)
 
 
@@ -149,9 +155,9 @@ class CompetitionStage(models.Model):
 
 class TeamParticipation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    name = models.CharField(max_length=120)
+    name = PrivateText(max_length=120)
     # Snapshot of the common contest and original result, selected by an authorized reviewer.
-    result = models.JSONField()
+    result = PrivateJSON()
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -191,22 +197,22 @@ class Achievement(models.Model):
     season_proposal = models.CharField(max_length=40, blank=True)
     stage_proposal = models.CharField(max_length=120, blank=True)
     section = models.CharField(max_length=120, blank=True)
-    topic = models.CharField(max_length=200, blank=True)
+    topic = PrivateText(max_length=200, blank=True)
     starts_on = models.DateField(null=True, blank=True)
     ends_on = models.DateField(null=True, blank=True)
     academic_year = models.PositiveSmallIntegerField(null=True, blank=True)
-    school = models.CharField(max_length=160, blank=True)
-    grade = models.CharField(max_length=40, blank=True)
+    school = PrivateText(max_length=160, blank=True)
+    grade = PrivateText(max_length=40, blank=True)
     participation = models.CharField(max_length=4, choices=Participation, default=Participation.SOLO)
-    declared_team = models.CharField(max_length=120, blank=True)
-    declared_members = models.TextField(max_length=500, blank=True)
+    declared_team = PrivateText(max_length=120, blank=True)
+    declared_members = PrivateText(max_length=500, blank=True)
     team = models.ForeignKey(TeamParticipation, null=True, blank=True, on_delete=models.PROTECT, related_name="records")
     result_kind = models.CharField(max_length=12, choices=Result, default=Result.PARTICIPATED)
     award = models.CharField(max_length=120, blank=True)
     placement = models.CharField(max_length=80, blank=True)
     score = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
-    description = models.TextField(max_length=1200, blank=True)
-    results_url = models.URLField(max_length=500, blank=True)
+    description = PrivateText(max_length=1200, blank=True)
+    results_url = PrivateText(max_length=500, blank=True)
     evidence = models.CharField(max_length=10, choices=Evidence, blank=True)
     status = models.CharField(max_length=9, choices=Status, default=Status.DRAFT)
     revision = models.PositiveIntegerField(default=1)
@@ -214,7 +220,7 @@ class Achievement(models.Model):
     submission_count = models.PositiveIntegerField(default=0)
     materials_revision = models.PositiveIntegerField(default=0)
     link_revision = models.PositiveIntegerField(default=0)
-    changes_draft = models.JSONField(null=True, blank=True)
+    changes_draft = PrivateJSON(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -258,7 +264,7 @@ class AchievementShare(models.Model):
 class Attachment(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
     achievement = models.ForeignKey(Achievement, on_delete=models.CASCADE, related_name="attachments")
-    filename = models.CharField(max_length=160)
+    filename = PrivateText(max_length=160)
     content_type = models.CharField(max_length=24)
     size = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -267,7 +273,17 @@ class Attachment(models.Model):
 
 class AttachmentContent(models.Model):
     attachment = models.OneToOneField(Attachment, primary_key=True, on_delete=models.CASCADE, related_name="content")
-    data = models.BinaryField()
+    payload = models.BinaryField(db_column="data")
+
+    @property
+    def data(self):
+        return unseal(document_context(self.pk), self.payload)
+
+    @data.setter
+    def data(self, raw):
+        if self.pk is None:
+            raise ValueError("Missing attachment ID")
+        self.payload = seal(document_context(self.pk), bytes(raw))
 
 
 class AchievementEvent(models.Model):
@@ -279,7 +295,7 @@ class AchievementEvent(models.Model):
     version = models.PositiveIntegerField(default=0)
     group = models.ForeignKey(StudyGroup, null=True, on_delete=models.SET_NULL, related_name="+")
     request_id = models.UUIDField(null=True, unique=True)
-    details = models.JSONField(default=dict, blank=True)
+    details = PrivateJSON(default=dict, blank=True)
     read_at = models.DateTimeField(null=True)
 
 
@@ -323,3 +339,34 @@ class ActiveRankingRule(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(id=1), name="one_active_ranking_rule")]
+
+class VaultProbe(models.Model):
+    marker = PrivateText()
+
+
+class SecondFactor(models.Model):
+    user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
+    secret = PrivateText()
+    recovery = PrivateJSON(default=list)
+    last_counter = models.BigIntegerField(default=-1)
+    enabled_at = models.DateTimeField()
+
+
+class LoginSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    session_key = models.CharField(max_length=40, unique=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    client = models.CharField(max_length=16)
+
+
+class AccessEvent(models.Model):
+    class Meta:
+        verbose_name = "подія доступу"
+        verbose_name_plural = "Журнал доступу"
+
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    actor = models.PositiveBigIntegerField(null=True)
+    action = models.CharField(max_length=96)
+    target = models.CharField(max_length=128, blank=True)
+    status = models.PositiveSmallIntegerField()
