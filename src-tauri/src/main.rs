@@ -98,11 +98,16 @@ async fn configure_connection(
     let origin = Url::parse(address.trim()).map_err(|_| "address")?;
     if matches!(
         transport.credential_service.as_str(),
-        "ua.postup.desktop.rc090" | "ua.postup.desktop.rc091" | "ua.postup.desktop.rc100"
+        "ua.postup.desktop.rc090"
+            | "ua.postup.desktop.rc091"
+            | "ua.postup.desktop.rc100"
+            | "ua.postup.desktop.rc101"
     ) && (origin.scheme() != "http"
         || !matches!(origin.host_str(), Some("127.0.0.1" | "localhost"))
         || origin.port()
-            != Some(if transport.credential_service.ends_with("100") {
+            != Some(if transport.credential_service.ends_with("101") {
+                18515
+            } else if transport.credential_service.ends_with("100") {
                 18514
             } else if transport.credential_service.ends_with("091") {
                 18513
@@ -266,6 +271,7 @@ async fn send(
                 ("ua.postup.desktop.rc090", _) => Some(18512),
                 ("ua.postup.desktop.rc091", _) => Some(18513),
                 ("ua.postup.desktop.rc100", _) => Some(18514),
+                ("ua.postup.desktop.rc101", _) => Some(18515),
                 _ => None,
             };
             if allowed_port.is_none()
@@ -370,10 +376,13 @@ fn main() {
                         "ua.postup.desktop.rc090"
                             | "ua.postup.desktop.rc091"
                             | "ua.postup.desktop.rc100"
+                            | "ua.postup.desktop.rc101"
                     ) || (url.scheme() == "http"
                         && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
                         && url.port()
-                            == Some(if app.config().identifier.ends_with("100") {
+                            == Some(if app.config().identifier.ends_with("101") {
+                                18515
+                            } else if app.config().identifier.ends_with("100") {
                                 18514
                             } else if app.config().identifier.ends_with("091") {
                                 18513

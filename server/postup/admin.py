@@ -3,6 +3,9 @@ import json
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
+from django.contrib.admin.forms import AdminAuthenticationForm
+
+from .security import AccessEvent, factor_error, end_sessions, invite, privileged, SecondFactor
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.template.response import TemplateResponse
@@ -15,6 +18,62 @@ from .models import (
 )
 from .portfolio import duplicate_key, event, reset_reviews, update_record
 from .ranking_rules import LEVELS, OUTCOMES, activate, compile_definition, points, publish, starter_definition
+
+
+class SecureAdminLogin(AdminAuthenticationForm):
+    otp = forms.CharField(required=False, max_length=40, label="Код застосунку або резервний код",
+                          widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        self.request.audit_actor = user.pk
+        message = factor_error(self.request, user, self.cleaned_data.get("otp"))
+        if message:
+            raise ValidationError(message)
+
+
+admin.site.login_form = SecureAdminLogin
+admin.site.login_template = "admin/secure_login.html"
+
+
+@admin.register(AccessEvent)
+class AccessAdmin(admin.ModelAdmin):
+    list_display = ("when", "who", "operation", "object_id_label", "response")
+    search_help_text = "Номер користувача або ідентифікатор запису"
+
+    @admin.display(description="Дата й час", ordering="at")
+    def when(self, obj):
+        return obj.at
+
+    @admin.display(description="Користувач", ordering="actor")
+    def who(self, obj):
+        return obj.actor
+
+    @admin.display(description="Дія")
+    def operation(self, obj):
+        return obj.action
+
+    @admin.display(description="Запис")
+    def object_id_label(self, obj):
+        return obj.target
+
+    @admin.display(description="Код відповіді")
+    def response(self, obj):
+        return obj.status
+    ordering = ("-at",)
+    search_fields = ("=actor", "target")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 class OpportunityForm(forms.ModelForm):
@@ -79,6 +138,28 @@ class OpportunityAdmin(admin.ModelAdmin):
 
 @admin.register(User)
 class PostupUserAdmin(UserAdmin):
+    actions = ["revoke_sessions", "issue_invitation"]
+
+    @admin.action(description="Показати запрошення для підключення другого фактора", permissions=["change"])
+    def issue_invitation(self, request, queryset):
+        user = queryset.first()
+        if not request.user.is_superuser or queryset.count() != 1 or not user.is_active or not privileged(user) or (
+                SecondFactor.objects.filter(user=user).exists()):
+            self.message_user(request, "Оберіть одного активного вчителя чи адміністратора без другого фактора. "
+                                       "Видавати запрошення може лише головний адміністратор.", messages.ERROR)
+            return
+        AccessEvent.objects.create(actor=request.user.pk, action="operator_invite", target=str(user.pk), status=200)
+        return TemplateResponse(request, "admin/factor_invitation.html", self.admin_site.each_context(request) | {
+            "title": "Підключення другого фактора", "recipient": user.username, "grant": invite(user)},
+            headers={"Cache-Control": "private, no-store"})
+
+    @admin.action(description="Завершити всі сеанси вибраних користувачів", permissions=["change"])
+    @transaction.atomic
+    def revoke_sessions(self, request, queryset):
+        for user in queryset:
+            end_sessions(user)
+            AccessEvent.objects.create(actor=request.user.pk, target=str(user.pk), action="revoke_all", status=200)
+
     fieldsets = (
         (None, {"fields": ("username", "password")}),
         ("Профіль", {"fields": ("full_name", "role", "is_active", "is_staff", "is_superuser")}),
@@ -88,7 +169,12 @@ class PostupUserAdmin(UserAdmin):
     )}),)
     list_display = ("username", "full_name", "role", "is_active", "is_superuser")
     list_filter = ("role", "is_active", "is_superuser")
-    search_fields = ("username", "full_name")
+    search_fields = ("username",)
+
+    def get_search_results(self, request, queryset, search_term):
+        matches, distinct = super().get_search_results(request, queryset, search_term)
+        ids = [pk for pk, name in queryset.values_list("pk", "full_name") if search_term.casefold() in name.casefold()]
+        return matches | queryset.filter(pk__in=ids), distinct
 
 
 @admin.register(ReleaseApproval)
@@ -198,7 +284,12 @@ class RankingRuleAdmin(admin.ModelAdmin):
 class AchievementAdmin(admin.ModelAdmin):
     list_display = ("id", "owner", "status", "declared_team", "team", "updated_at")
     list_filter = ("status", "participation", "competition")
-    search_fields = ("declared_team", "competition_proposal")
+    search_fields = ("competition_proposal",)
+
+    def get_search_results(self, request, queryset, search_term):
+        matches, distinct = super().get_search_results(request, queryset, search_term)
+        ids = [pk for pk, name in queryset.values_list("pk", "declared_team") if search_term.casefold() in name.casefold()]
+        return matches | queryset.filter(pk__in=ids), distinct
     readonly_fields = tuple(field.name for field in Achievement._meta.fields)
     actions = ["link_team", "revise_team_result"]
 

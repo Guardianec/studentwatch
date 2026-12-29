@@ -1,3 +1,4 @@
+import { Security } from './Security'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { ApiFailure, authenticate, desktop, session, setupState, signOut, type User } from './api'
@@ -19,7 +20,7 @@ function SiteFrame({ children, user, logout }: { children: ReactNode; user?: Use
       <div className="brand"><img src="/mark.svg" alt="" width="30" height="30" /><strong>Поступ</strong></div>
       <div className="top-meta">
         <span className="workspace-name">{desktop ? 'Кабінет учителя' : 'Кабінет учня'}</span>
-        {user && <button className="control" onClick={logout}>Вийти</button>}
+        {user && <><Security /><button className="control" onClick={logout}>Вийти</button></>}
       </div>
     </header>
     {children}
@@ -33,6 +34,7 @@ function AuthForm({ invite, setInvite, onLogin, connection, changeServer }: {
   const [username, setUsername] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [otp, setOtp] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const action = useAction()
   const fields = action.error?.fields ?? {}
@@ -48,10 +50,11 @@ function AuthForm({ invite, setInvite, onLogin, connection, changeServer }: {
       event.preventDefault()
       void action.run(async () => {
         try {
-          const user = await authenticate(mode, { username, full_name: name, password })
+          const user = await authenticate(mode, { username, full_name: name, password, otp })
           if (!user) throw new ApiFailure('session', 'Вхід не завершено. Спробуйте ще раз.')
           onLogin(user)
         } finally {
+          setOtp('')
           setPassword('')
           setShowPassword(false)
         }
@@ -84,6 +87,10 @@ function AuthForm({ invite, setInvite, onLogin, connection, changeServer }: {
         {register && <span className="hint" id="auth-password-hint">Від 12 символів. Уникайте поширених паролів і повторення логіна.</span>}
         <FieldError id="auth-password-error" message={fields.password} />
       </div>
+      {!register && <label>Код другого фактора
+        <input value={otp} onChange={event => setOtp(event.target.value)} autoComplete="one-time-code" type="password" maxLength={40} />
+        <span className="hint">Код із застосунку або резервний код. Якщо другий фактор не підключено, залиште порожнім.</span>
+      </label>}
       {!desktop && <label>Код запрошення <span className="hint">Необов’язково</span>
         <input value={invite} onChange={(event) => setInvite(event.target.value)} maxLength={80}
           autoComplete="off" autoCapitalize="none" spellCheck={false} />
@@ -101,6 +108,7 @@ function AuthForm({ invite, setInvite, onLogin, connection, changeServer }: {
         setShowPassword(false)
         action.clearError()
       }}>{register ? 'Уже є обліковий запис? Увійти' : 'Створити обліковий запис'}</button>}
+      {!register && <Security guest />}
       {!register && <p className="hint">Для відновлення доступу зверніться до адміністратора.</p>}
     </div>
   </main>

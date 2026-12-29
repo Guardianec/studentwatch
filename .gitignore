@@ -21,3 +21,7 @@ src-tauri/gen/
 *.log
 .DS_Store
 Thumbs.db
+*.dump.age
+*.dump.receipt
+*.dump.partial
+*.agekey

@@ -1,3 +1,4 @@
+import { Security } from './Security'
 import Guide from './Guide'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Award, ChartNoAxesColumnIncreasing, ChevronRight, FileChartColumn, FolderOpen, House, Inbox, Menu, Plus, Settings, Users, X } from 'lucide-react'
@@ -75,7 +76,7 @@ export default function Teacher({ user, logout }: { user: User; logout: () => vo
     </aside>
     <div className="body">
       <header className="topbar"><span className="workspace-name">{pages[page].title}</span>
-        <div className="top-meta"><span className="account-name">{user.full_name}</span><button className="control" onClick={logout}>Вийти</button></div>
+        <div className="top-meta"><span className="account-name">{user.full_name}</span><Security /><button className="control" onClick={logout}>Вийти</button></div>
       </header>
     <Guide key={user.role + user.id} user={user} />
       <main id="workspace" tabIndex={-1}>

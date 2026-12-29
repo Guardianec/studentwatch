@@ -1,5 +1,5 @@
 from django.db.models import Count, Exists, F, Max, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce, Lower
+from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
@@ -42,15 +42,17 @@ def students(request):
     rows = User.objects.filter(role=User.Role.STUDENT, pk__in=members.values("student_id")).annotate(
         achievement_count=Coalesce(Subquery(activity.values("count")[:1]), 0), recent=Subquery(activity.values("recent")[:1]),
     )
-    for term in request.GET.get("search", "").replace("\x00", "")[:120].split()[:8]:
-        match = Q()
-        for variant in sorted({term, term.lower(), term.upper(), term.capitalize()}):
-            match |= Q(full_name__icontains=variant)
-        rows = rows.filter(match)
-    ordering = {"recent": (F("recent").desc(nulls_last=True),), "achievements": ("-achievement_count",)}
-    page, window = pagination(rows.count(), positive(request.GET.get("page")) or 1)
-    visible = list(rows.order_by(*ordering.get(request.GET.get("sort"), ()), Lower("full_name"), "pk")[window]
-                   .values("id", "full_name", "achievement_count", "recent"))
+    # Narrow by membership first. Never pass names or search terms to PostgreSQL.
+    terms = request.GET.get("search", "")[:120].casefold().split()[:8]
+    people = [person for person in rows.values("id", "full_name", "achievement_count", "recent")
+              if all(term in person["full_name"].casefold() for term in terms)]
+    people.sort(key=lambda p: (p["full_name"].casefold(), p["id"]))
+    if request.GET.get("sort") == "recent":
+        people.sort(key=lambda p: (p["recent"] is not None, p["recent"]), reverse=True)
+    elif request.GET.get("sort") == "achievements":
+        people.sort(key=lambda p: p["achievement_count"], reverse=True)
+    page, window = pagination(len(people), positive(request.GET.get("page")) or 1)
+    visible = people[window]
     groups = {row["id"]: [] for row in visible}
     for membership in teacher_memberships(request.user).filter(student_id__in=groups).select_related("group").order_by("group__name", "group_id"):
         groups[membership.student_id].append({"id": membership.group_id, "name": membership.group.name})

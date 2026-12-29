@@ -327,7 +327,7 @@ class ConcurrentPortfolioTests(TransactionTestCase):
 class PortfolioMigrationTests(TransactionTestCase):
     def test_upgrade_keeps_accounts_and_memberships_and_seeds_idempotently(self):
         previous = [("postup", "0002_release_approval")]
-        current = [("postup", "0003_portfolio")]
+        current = [("postup", "0010_vault")]
         executor = MigrationExecutor(connection)
         executor.migrate(previous)
         try:

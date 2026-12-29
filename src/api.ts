@@ -102,7 +102,7 @@ export async function api<T>(path: string, method: Method = 'GET', body?: object
     if (reason.code === 'csrf') {
       const current = await session()
       if (caller !== identity) throw reason
-      if (current.user || ['/api/login/', '/api/register/', '/api/logout/'].includes(path)) {
+      if (current.user || ['/api/login/', '/api/security/enroll/', '/api/register/', '/api/logout/'].includes(path)) {
         // The CSRF middleware rejected the first request before it reached the handler.
         try {
           return await send<T>(path, method, body)
